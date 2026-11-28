@@ -16,8 +16,10 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 
 ## Proibições
 
-- Nunca escrever "CESBE" em nenhuma parte do app (código, texto, tela, dado).
-  Este projeto é do GranSul, não da CESBE.
+- Nunca escrever "CESBE" em nenhuma parte do app: código, telas, textos fixos,
+  marca, nomes de arquivo e relatórios (PDF). Este projeto é do GranSul.
+  - Dados digitados pelos usuários nos cadastros (ex.: empresa "Cesbe" no
+    Efetivo) não são alterados pelo Claude sem pedido expresso do usuário.
 - Nunca usar endereços (URLs), IDs de projeto, chaves ou implantações do
   GitHub ou do Supabase de outros projetos. Usar somente os deste
   repositório.
@@ -32,5 +34,5 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 
 - Veículo leve: qualquer pessoa do efetivo com CNH e direção defensiva em dia
   pode dirigir.
-- Veículo pesado: exige função "Motorista".
+- Veículo pesado: exige função "Motorista" e CNH e direção defensiva em dia.
 - Equipamento: exige função "Operador".
