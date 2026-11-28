@@ -6,7 +6,7 @@ name: Publicar Apps Script
 on:
   push:
     branches: [claude/gestao-base]
-    paths: ['apps-script/**', '.github/workflows/publicar-apps-script.yml']
+    paths: ['apps-script/**', 'scripts/verificar_sintaxe.js', '.github/workflows/publicar-apps-script.yml']
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Conferir código antes de publicar
+        run: node scripts/verificar_sintaxe.js
 
       - name: Instalar clasp
         run: npm install -g @google/clasp@2.4.2

@@ -36,3 +36,50 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
   pode dirigir.
 - Veículo pesado: exige função "Motorista" e CNH e direção defensiva em dia.
 - Equipamento: exige função "Operador".
+
+## Fluxo de trabalho
+
+- Antes de começar: `git fetch origin claude/gestao-base` e `git pull --no-rebase` se estiver atrás
+  (o ramo também recebe commits da sessão na nuvem).
+- Antes de todo commit que mexa em `apps-script/`: `node scripts/verificar_sintaxe.js`.
+  A publicação automática roda o mesmo verificador e NÃO publica se ele falhar.
+- Comandos prontos: `/publicar [mensagem]`, `/revisar [hash]`, `/testar-tela [hash]`.
+- Commits em português, um assunto por commit. Nunca `push --force`, nunca trocar de ramo.
+
+## Mapa do código
+
+| Arquivo | O que tem |
+|---|---|
+| `apps-script/Codigo.gs` | `TABELAS` (aba → colunas), catálogos de veículos (`CATALOGO_*`), `ESPECIFICACOES_PADRAO`, `VALORES_PERMITIDOS` (listas fechadas), `REGRAS`, `criarAbas` |
+| `apps-script/Servidor.gs` | Todas as funções chamadas pela tela (`google.script.run`) e o acesso à planilha |
+| `apps-script/Formatacao.gs` | `prepararPlanilha` (formatação das abas, roda à mão no editor) |
+| `apps-script/Index.html` | A tela inteira: CSS, seções e JavaScript do navegador |
+| `scripts/verificar_sintaxe.js` | Verificador usado antes de publicar |
+| `index.html`, `pauta.html` (raiz) | Versão antiga em GitHub Pages; não é o app publicado |
+
+**Servidor.gs, por módulo**
+- Acesso e sessão: `doGet`, `usuarioAtual_`, `exigirUsuario_` (aba `usuarios`: email, nome, perfil, ativo), `dadosSessao`, `carregarBase`.
+- RDO: `listarRdos`, `detalheRdo`, `salvarRdo` (apaga o anterior de mesma data+responsável+criador via `apagarRdos_`), `validarRdo_`, `excluirRdo`, trava `dentroJanelaTrava_`.
+- Relatório do dia: `relatorioDiaPdf` → `montarHtmlRelatorio_` → PDF no Drive (`pastaRelatorios_`; exige `autorizarDrive` uma vez).
+- Check-in: `listarCheckin`, `salvarCheckin`. Pauta: `listarLideresPauta`, `entrarPauta`, `listarPauta`, `salvarPautaItem`, `espelharNoCheckin_`.
+- Cadastros genéricos: config `CADASTROS` (obrig, unico, baixa, usos, renomeia) + `carregarCadastros`, `salvarCadastro`, `excluirCadastro`, `CAMPOS_NUMERICOS`, `ROTULOS`.
+- Motorista/operador: `classeFuncao_`, `classeExigida_`, `motoristaApto_`, `condutorInvalido_`, `situacaoVencimento_`.
+- Planilha (use SEMPRE estas): `lerAba_`, `anexarLinhas_`, `atualizarLinha_`, `atualizarCelula_`, `excluirLinha_`, `excluirLinhasOnde_`, `ultimaLinha_`, `garantirAba_`, `cabecalho_`.
+- Datas: `isoData_` (→ 'aaaa-mm-dd'), `textoData_` (→ 'dd/mm/aaaa hh:mm'), `semDatas_` (limpa um registro), fuso `FUSO`.
+
+**Index.html**
+- Seções: `vInicio` (menu), `vLista` (lista de RDO), `vForm` (formulário do RDO), `vCheckin`, `vPauta`, `vCadastros`.
+- Navegação: `mostra(rota)` + botões `data-rota`. Partida: `iniciar()`.
+- RDO: `novoRdo`, `abrirRdo`, `preencheRdo`, `montaApontamento`, `montaEquipamentos`, `validar`, `montarPayload`, `carregaRdos`.
+- Cadastros: objeto de configuração `CAD` (campos, listas, catálogos), `renderCad`, `linhaCadView`, `linhaCadForm`, `salvaCad`, `excluiCad`, `carregaCadastros` (guarda em `CADD`).
+- Utilidades: `toast`, `opcoes`, `chip`, `esc`, `dataBR`.
+
+## Armadilhas conhecidas (cada uma já custou retrabalho)
+
+- **Nunca devolver `Date` à tela.** Se o retorno de uma função contiver um objeto `Date`, o Google entrega `null` e a tela fica vazia. Converter com `textoData_`/`isoData_`/`semDatas_`.
+- **Linha fantasma na planilha:** `lerAba_` só considera linhas com a coluna A preenchida; `ultimaLinha_` mede pela coluna A. Não usar `getLastRow()` para gravar.
+- **Sem caixas de seleção nas abas:** elas criam linhas com `FALSE` que viram registros fantasmas.
+- **Tela presa em "Carregando…":** todo retorno assíncrono precisa redesenhar a seção que está visível (ex.: `carregaCadastros` chama `abrirInicio` se `vInicio` estiver aberta).
+- **CSS sem efeito:** `.grade-dados td { background:#fff }` cobre classes simples; escrever `.grade-dados td.classe` / `.grade-dados tr.classe td`.
+- **Acesso:** o app roda "como o dono"; `Session.getActiveUser()` só traz o e-mail do dono em contas Gmail. Outros usuários ainda dependem de login próprio (pendente).
+- **Não editar no editor do Apps Script:** a próxima publicação sobrescreve.
