@@ -1193,6 +1193,8 @@
     limpaErros(); $('painelErro').hidden = true;
     avaliaPrazo();
     mostra('form');
+    RASCUNHO_ULTIMA_CHAVE = '';
+    tentaRestaurarRascunho();
   }
   function abrirRdo(id) {
     if (!RDOS.find((x) => x.id === id)) return;
@@ -1248,6 +1250,64 @@
     $('btnCancelar').hidden = false;
     avaliaPrazo();
     mostra('form');
+  }
+  /** Preenche o formulário com um rascunho salvo (vindo de buscarRascunho). Não chama novoRdo: os campos
+   *  identificadores (local/data/responsável/criador) já estão preenchidos e não devem ser limpos. */
+  function preencheRascunho(d) {
+    if (!d) return;
+    const comValor = (lista, v) => (!v || lista.includes(v) ? lista : lista.concat([v]));
+    const localNome = idParaNome(BASE.locais, d.local_id);
+    if (localNome) opcoes($('fLocal2'), comValor(LOCAIS, localNome), { valor: localNome });
+    opcoes($('fResp'), comValor(RESPONSAVEIS, d.responsavel), { valor: d.responsavel });
+    opcoes($('fCriador'), comValor(CRIADORES, d.criador), { valor: d.criador });
+    $('fDescLocal').value = d.descricao_local || '';
+    [['cManha', d.manha], ['cTarde', d.tarde]].forEach(([p, t]) => {
+      if (!t) return;
+      $(p + 'Clima').value = t.clima || '';
+      $(p + 'Op').value = t.operacao || '';
+      $(p + 'Motivo').value = idParaNome(BASE.motivos.dia_sem_execucao, t.motivo_id);
+      if (t.clima === 'chuva') { $(p + 'Mm').value = t.mm; $(p + 'Ini').value = t.ini; $(p + 'Fim').value = t.fim; }
+      aplicaTempo(p);
+    });
+    const presencas = {};
+    (d.efetivo || []).forEach((e) => { presencas[e.nome] = { presente: e.presente, motivo: AUSENCIAS.find((a) => semAcento(a) === semAcento(e.motivo)) || '' }; });
+    montaApontamento(presencas);
+    atualizaEfetivo();
+    const salvos = {};
+    (d.equipamentos || []).forEach((q) => {
+      const eq = BASE.equipamentos.find((e) => e.id === q.equipamento_id) || {};
+      if (!eq.codigo) return;
+      salvos[eq.codigo] = {
+        situacao: q.situacao,
+        operador: idParaNome(BASE.operadores, q.operador_id),
+        ini: q.ini, fim: q.fim, periodo: q.periodo,
+        motivo: q.situacao === 'parado' ? idParaNome(BASE.motivos.equipamento_parado, q.motivo_id) : (q.motivo_texto || ''),
+      };
+    });
+    montaEquipamentos(salvos);
+    $('tbAt').innerHTML = '';
+    (d.atividades || []).forEach((a) => $('tbAt').appendChild(linhaAtividade({
+      local: idParaNome(BASE.locais, a.local_id),
+      nome: a.nome,
+      desc: a.descricao,
+      un: idParaNome(BASE.unidades, a.unidade_id, 'sigla'),
+      qtd: a.quantidade,
+      par: a.paralisada,
+      mot: a.paralisada ? idParaNome(BASE.motivos.atividade_paralisada.concat(BASE.motivos.dia_sem_execucao), a.motivo_id) : '',
+    })));
+    if (!$('tbAt').children.length) $('tbAt').appendChild(linhaAtividade());
+    $('tbEv').innerHTML = '';
+    (d.eventos || []).forEach((v) => $('tbEv').appendChild(linhaEvento({ tipo: v.tipo, desc: v.descricao, prov: v.providencias })));
+    atualizaSemEvento();
+    $('tbObs').innerHTML = '';
+    (d.observacoes_lista || []).forEach((o) => $('tbObs').appendChild(linhaObservacao(o)));
+    atualizaSemObs();
+    FOTOS_EXISTENTES = (d.fotos_rascunho || []).map((f) => ({ id: f.id, legenda: f.legenda }));
+    FOTOS_NOVAS = [];
+    renderFotos();
+    $('chipStatus').className = 'chip rascunho';
+    $('chipStatus').textContent = 'Rascunho restaurado';
+    toast('Rascunho restaurado (salvo em ' + d.atualizado_em + ').');
   }
   /** Linha de atividade sem nada preenchido: ignorada na validação e no envio. */
   function atividadeVazia(tr) {
@@ -1308,7 +1368,28 @@
       .excluirRdo(id);
   }
   document.querySelectorAll('[data-voltar]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); mostra('lista'); }));
-  $('fData').addEventListener('change', () => { avaliaPrazo(); $('fNumero').value = numeroRdo($('fData').value); });
+  /** Restauração automática de rascunho: dispara quando local+data+responsável+criador ficam
+   *  preenchidos num "Novo RDO" (nunca ao editar um RDO já enviado). */
+  let RASCUNHO_ULTIMA_CHAVE = '';
+  function tentaRestaurarRascunho() {
+    if (RDO_EDITANDO !== '') return;
+    const local_id = nomeParaId(BASE.locais, $('fLocal2').value);
+    const data = $('fData').value;
+    const responsavel = $('fResp').value;
+    const criador = $('fCriador').value;
+    if (!local_id || !data || !responsavel || !criador) return;
+    const chave = [local_id, data, responsavel, criador].join('|');
+    if (chave === RASCUNHO_ULTIMA_CHAVE) return;
+    RASCUNHO_ULTIMA_CHAVE = chave;
+    google.script.run
+      .withSuccessHandler((d) => { if (d) preencheRascunho(d); })
+      .withFailureHandler(() => {})
+      .buscarRascunho(local_id, data, responsavel, criador);
+  }
+  $('fData').addEventListener('change', () => { avaliaPrazo(); $('fNumero').value = numeroRdo($('fData').value); tentaRestaurarRascunho(); });
+  $('fLocal2').addEventListener('change', tentaRestaurarRascunho);
+  $('fResp').addEventListener('change', tentaRestaurarRascunho);
+  $('fCriador').addEventListener('change', tentaRestaurarRascunho);
   $('btnAddEf').addEventListener('click', () => {
     montaApontamento();
     $('tbEfDetalheWrap').style.display = '';
@@ -1378,11 +1459,33 @@
     if (b.dataset.tiraNova !== undefined) FOTOS_NOVAS.splice(Number(b.dataset.tiraNova), 1);
     renderFotos();
   });
-  $('btnRascunho').addEventListener('click', () => { toast('Rascunho ainda não é guardado nesta versão. Envie o RDO ao concluir.'); });
+  $('btnRascunho').addEventListener('click', () => {
+    const btn = $('btnRascunho');
+    const texto = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Salvando…';
+    google.script.run
+      .withSuccessHandler((r) => {
+        btn.disabled = false; btn.textContent = texto;
+        FOTOS_EXISTENTES = (r.fotos_rascunho || []).map((f) => ({ id: f.id, legenda: f.legenda }));
+        FOTOS_NOVAS = [];
+        renderFotos();
+        $('chipStatus').className = 'chip rascunho';
+        $('chipStatus').textContent = 'Rascunho salvo';
+        toast('Rascunho salvo às ' + r.atualizado_em + '.');
+      })
+      .withFailureHandler((e) => { btn.disabled = false; btn.textContent = texto; toast(e.message); })
+      .salvarRascunho(montarPayload());
+  });
   $('btnCancelar').addEventListener('click', () => mostra('lista'));
   function nomeParaId(lista, nome) {
     const x = (lista || []).find((i) => (i.nome || i.descricao || i.codigo || i.sigla) === nome);
     return x ? x.id : '';
+  }
+  function idParaNome(lista, id, campo) {
+    if (!id) return '';
+    const x = (lista || []).find((i) => String(i.id) === String(id));
+    if (!x) return '';
+    return (campo ? x[campo] : (x.nome || x.descricao || x.codigo || x.sigla)) || '';
   }
   function semAcento(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 

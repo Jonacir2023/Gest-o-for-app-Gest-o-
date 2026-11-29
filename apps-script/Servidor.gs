@@ -228,7 +228,18 @@ function salvarRdo(p) {
         && String(r.encarregado) === String(p.responsavel) && String(r.apontador) === String(p.criador)) apagar.add(String(r.id));
     });
     garantirAba_('rdo_fotos');
-    const fotosMantidas = lerAba_('rdo_fotos').filter((f) => mantidas.indexOf(String(f.id)) !== -1 && !f.removida_em);
+    garantirAba_('rdo_rascunhos');
+    const rascunhosMesmaChave = lerAba_('rdo_rascunhos').filter((r) =>
+      String(r.local_id) === String(p.local_id) && isoData_(r.data) === p.data
+      && String(r.responsavel) === String(p.responsavel) && String(r.criador) === String(p.criador));
+    const legendaRascunho = {};
+    rascunhosMesmaChave.forEach((r) => {
+      (JSON.parse(r.payload).fotos_rascunho || []).forEach((f) => { legendaRascunho[String(f.id)] = f.legenda || ''; });
+    });
+    const fotosPorId = {};
+    lerAba_('rdo_fotos').forEach((f) => { if (!f.removida_em) fotosPorId[String(f.id)] = f; });
+    // mantida pode vir de um RDO já enviado (id da linha rdo_fotos) ou de um rascunho (id do arquivo no Drive).
+    const fotosMantidas = mantidas.map((id) => fotosPorId[id] || { caminho: id, legenda: legendaRascunho[id] || '' });
     if (apagar.size) apagarRdos_(apagar, idRdo);
 
     anexarLinhas_('rdo', [{
@@ -298,10 +309,79 @@ function salvarRdo(p) {
       id: Utilities.getUuid(), rdo_id: idRdo, caminho: a.id, legenda: a.legenda, criado_em: agora.toISOString(),
     }))));
 
+    // RDO enviado: o rascunho da mesma combinação não serve mais.
+    const rascunhosObsoletos = new Set(rascunhosMesmaChave.map((r) => String(r.id)));
+    if (rascunhosObsoletos.size) excluirLinhasOnde_('rdo_rascunhos', 'id', rascunhosObsoletos);
+
     return { id: idRdo, atrasado: atrasado, fotos: fotosMantidas.length + arquivosNovos.length };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Salva (ou atualiza) o rascunho do RDO em andamento, para não perder dados ao pausar o lançamento.
+ * Um rascunho por local + data + responsável + criador, igual à regra do RDO enviado. Nada é apagado:
+ * o rascunho anterior da mesma combinação recebe excluido_em e um novo é gravado.
+ * Fotos novas já vão para o Drive (como no envio final); a planilha guarda só o id do arquivo.
+ */
+function salvarRascunho(p) {
+  const usuario = exigirUsuario_(PERFIS_RDO);
+  if (!p.local_id || !p.data) throw new Error('Escolha obra, local e data antes de salvar o rascunho.');
+  garantirAba_('rdo_rascunhos');
+
+  const chave = {
+    local_id: String(p.local_id), data: p.data,
+    responsavel: String(p.responsavel || ''), criador: String(p.criador || usuario.email),
+  };
+  const existentes = lerAba_('rdo_rascunhos').filter((r) =>
+    String(r.local_id) === chave.local_id && isoData_(r.data) === chave.data
+    && String(r.responsavel) === chave.responsavel && String(r.criador) === chave.criador);
+  const rascunhoAnterior = existentes.length ? JSON.parse(existentes[existentes.length - 1].payload) : null;
+  const legendasAnteriores = {};
+  ((rascunhoAnterior && rascunhoAnterior.fotos_rascunho) || []).forEach((f) => { legendasAnteriores[String(f.id)] = f.legenda || ''; });
+
+  garantirAba_('rdo_fotos');
+  const fotosDoRdo = {};
+  lerAba_('rdo_fotos').forEach((f) => { fotosDoRdo[String(f.id)] = { id: f.caminho, legenda: f.legenda || '' }; });
+
+  const mantidas = (p.fotos_mantidas || []).map(String);
+  const novas = p.fotos || [];
+  if (mantidas.length + novas.length > FOTOS_MAX) throw new Error('No máximo ' + FOTOS_MAX + ' fotos por RDO.');
+  const arquivosNovos = novas.map((f, i) => salvarFotoDrive_(f, p, i + 1));
+  // mantida pode vir de um RDO já enviado (id da linha rdo_fotos) ou de um rascunho anterior (id do arquivo no Drive).
+  const fotosMantidas = mantidas.map((id) => fotosDoRdo[id] || { id: id, legenda: legendasAnteriores[id] || '' });
+  const fotosRascunho = fotosMantidas.concat(arquivosNovos.map((a) => ({ id: a.id, legenda: a.legenda })));
+
+  const corpo = Object.assign({}, p);
+  delete corpo.fotos;
+  delete corpo.fotos_mantidas;
+  corpo.fotos_rascunho = fotosRascunho;
+  const json = JSON.stringify(corpo);
+  if (json.length > 45000) throw new Error('Rascunho grande demais para salvar. Envie o RDO ou remova alguma foto/observação.');
+
+  const agora = new Date();
+  const idsAnteriores = new Set(existentes.map((r) => String(r.id)));
+  if (idsAnteriores.size) excluirLinhasOnde_('rdo_rascunhos', 'id', idsAnteriores);
+  anexarLinhas_('rdo_rascunhos', [{
+    id: Utilities.getUuid(), local_id: chave.local_id, data: chave.data, responsavel: chave.responsavel,
+    criador: chave.criador, payload: json, atualizado_em: agora.toISOString(),
+  }]);
+  return { atualizado_em: textoData_(agora), fotos_rascunho: fotosRascunho };
+}
+
+/** Devolve o rascunho salvo para esta combinação (ou null se não houver). */
+function buscarRascunho(local_id, data, responsavel, criador) {
+  exigirUsuario_(PERFIS_RDO);
+  garantirAba_('rdo_rascunhos');
+  const lista = lerAba_('rdo_rascunhos').filter((r) =>
+    String(r.local_id) === String(local_id) && isoData_(r.data) === data
+    && String(r.responsavel) === String(responsavel || '') && String(r.criador) === String(criador || ''));
+  if (!lista.length) return null;
+  const r = lista.sort((a, b) => String(a.atualizado_em).localeCompare(String(b.atualizado_em))).pop();
+  const corpo = JSON.parse(r.payload);
+  corpo.atualizado_em = textoData_(new Date(r.atualizado_em));
+  return corpo;
 }
 
 function validarRdo_(p) {

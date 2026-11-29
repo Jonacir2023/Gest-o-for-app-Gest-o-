@@ -29,6 +29,7 @@ const TABELAS = {
   rdo_eventos: ['id', 'rdo_id', 'tipo', 'descricao', 'providencias', 'criado_em'],
   rdo_observacoes: ['id', 'rdo_id', 'assunto', 'descricao', 'criado_em'],
   rdo_fotos: ['id', 'rdo_id', 'caminho', 'legenda', 'criado_em'],
+  rdo_rascunhos: ['id', 'local_id', 'data', 'responsavel', 'criador', 'payload', 'atualizado_em'],
   rdo_paralisacoes: ['id', 'rdo_id', 'motivo_id', 'descricao', 'criado_em', 'periodo', 'hora_inicio', 'hora_fim'],
   checkin_itens: ['id', 'pauta_origem_id', 'criador', 'responsavel', 'area', 'assunto', 'descricao', 'prioridade', 'status', 'prazo_atual', 'historico_prazos', 'atencao_especial', 'concluido_em', 'criado_em', 'atualizado_em'],
   pauta_lideres: ['id', 'nome', 'papel', 'senha_hash', 'primeiro_acesso_feito', 'criado_em', 'tentativas_falhas', 'bloqueado_ate', 'setor', 'funcao'],
