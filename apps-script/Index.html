@@ -117,6 +117,8 @@
   /* Vencimento (CNH / direção defensiva) */
   .grade-dados td.venc-vencido, .grade-dados tr.venc-vencido td { color: var(--erro); background: var(--erro-bg); font-weight: 700; }
   .grade-dados td.venc-alerta, .grade-dados tr.venc-alerta td { color: var(--alerta); background: var(--alerta-bg); font-weight: 700; }
+  .grade-dados tr.clicavel { cursor: pointer; }
+  .grade-dados tr.clicavel:hover td { filter: brightness(0.93); }
 
   /* Kanban (Check-in) */
   .kb-board { display: flex; gap: 12px; align-items: start; overflow-x: auto; padding-bottom: 4px; }
@@ -1835,15 +1837,28 @@
     if (!CADD) { carregaCadastros(false); $('tbInicio').innerHTML = '<tr><td class="vazio" colspan="4">Carregando…</td></tr>'; return; }
     const linhas = [];
     (CADD.colaboradores || []).filter((c) => !c.inativo_em).forEach((c) => {
-      if (c._cnhSituacao) linhas.push({ nome: c.nome, doc: 'CNH', data: c.cnh_validade, dias: c._cnhDias, situacao: c._cnhSituacao });
-      if (c._ddSituacao) linhas.push({ nome: c.nome, doc: 'Direção defensiva', data: c.direcao_defensiva_validade, dias: c._ddDias, situacao: c._ddSituacao });
+      if (c._cnhSituacao) linhas.push({ id: c.id, nome: c.nome, doc: 'CNH', data: c.cnh_validade, dias: c._cnhDias, situacao: c._cnhSituacao });
+      if (c._ddSituacao) linhas.push({ id: c.id, nome: c.nome, doc: 'Direção defensiva', data: c.direcao_defensiva_validade, dias: c._ddDias, situacao: c._ddSituacao });
     });
     linhas.sort((a, b) => String(a.data).slice(0, 10).localeCompare(String(b.data).slice(0, 10)));
     const diasTexto = (d) => (d < 0 ? `vencida há ${Math.abs(d)} dia${Math.abs(d) === 1 ? '' : 's'}` : String(d));
+    const podeEditar = !!CADD.podeEditar;
     $('tbInicio').innerHTML = linhas.length
-      ? linhas.map((l) => `<tr class="venc-${l.situacao}"><td>${esc(l.nome)}</td><td>${esc(l.doc)}</td><td>${dataBR(String(l.data).slice(0, 10))}</td><td>${diasTexto(l.dias)}</td></tr>`).join('')
+      ? linhas.map((l) => `<tr class="venc-${l.situacao}${podeEditar ? ' clicavel' : ''}"${podeEditar ? ` data-editar-colaborador="${esc(l.id)}" title="Editar validade"` : ''}><td>${esc(l.nome)}</td><td>${esc(l.doc)}</td><td>${dataBR(String(l.data).slice(0, 10))}</td><td>${diasTexto(l.dias)}</td></tr>`).join('')
       : '<tr><td class="vazio" colspan="4">Nenhum vencimento nos próximos 30 dias.</td></tr>';
   }
+  function abrirEdicaoColaborador(id) {
+    CAD_ATUAL = 'colaboradores';
+    CAD_EDITANDO = id;
+    CAD_EXCLUINDO = null;
+    $('cadMsg').textContent = '';
+    mostra('cadastros');
+    renderCad();
+  }
+  $('tbInicio').addEventListener('click', (ev) => {
+    const tr = ev.target.closest('[data-editar-colaborador]');
+    if (tr) abrirEdicaoColaborador(tr.dataset.editarColaborador);
+  });
   function salvaCad(tr) {
     const cfg = CAD[CAD_ATUAL];
     const reg = { id: tr.dataset.id || '' };
