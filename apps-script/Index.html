@@ -214,13 +214,15 @@
   .cal-dia .pontos { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
   .cal-dia .pontos .bola { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
   .cal-dia-rdo { background: var(--azul-2); }
+  .cal-dia-rascunho { background: var(--superficie); border: 2px solid var(--azul-2); box-sizing: border-box; }
   .cal-dia-ck-atrasado { background: var(--erro); }
   .cal-dia-ck-aberto { background: var(--alerta); }
   .cal-dia-ck-concluido { background: var(--ok); }
   .cal-dia-ck-neutro { background: var(--muted); }
   .cal-detalhe { margin-top: 14px; }
   .cal-detalhe .sub-tit { margin-top: 0; }
-  .cal-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: 6px; background: #fff; margin-bottom: 6px; font-size: 12px; }
+  .cal-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: 6px; background: #fff; margin-bottom: 6px; font-size: 12px; cursor: pointer; }
+  .cal-item:hover { border-color: var(--azul-2); background: var(--azul-claro); }
   .cal-item .bola { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
   .cal-item .cal-item-txt { flex: 1; min-width: 0; }
   .cal-item .cal-item-txt strong { color: var(--azul); }
@@ -726,6 +728,7 @@
         </div>
         <div class="cal-legenda">
           <span><i class="bola cal-dia-rdo"></i> RDO lançado</span>
+          <span><i class="bola cal-dia-rascunho"></i> RDO rascunho</span>
           <span><i class="bola cal-dia-ck-aberto"></i> Check-in em aberto</span>
           <span><i class="bola cal-dia-ck-atrasado"></i> Check-in atrasado</span>
           <span><i class="bola cal-dia-ck-concluido"></i> Check-in concluído</span>
@@ -1246,7 +1249,7 @@
   }
   let RDO_EDITANDO = '';
   let RDO_EXCLUINDO = null;
-  function novoRdo() {
+  function novoRdo(semRestaurar) {
     RDO_EDITANDO = '';
     $('tituloRdo').textContent = 'Novo RDO';
     $('trilhaNum').textContent = 'Novo RDO';
@@ -1281,7 +1284,7 @@
     avaliaPrazo();
     mostra('form');
     RASCUNHO_ULTIMA_CHAVE = '';
-    tentaRestaurarRascunho();
+    if (!semRestaurar) tentaRestaurarRascunho();
   }
   function abrirRdo(id) {
     if (!RDOS.find((x) => x.id === id)) return;
@@ -1885,13 +1888,21 @@
       .salvarCheckin(item);
   });
 
-  /* ====================== CALENDÁRIO (RDO + Check-in) ====================== */
+  /* ====================== CALENDÁRIO (RDO + Rascunho + Check-in) ====================== */
   let CAL_ANO = HOJE.getFullYear(), CAL_MES = HOJE.getMonth(), CAL_DIA_SEL = '';
+  let RASCUNHOS = [];
   const MESES_CAL = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   function abrirCalendario() {
     CAL_DIA_SEL = '';
     carregaCheckin();
+    carregaRascunhos();
     renderCalendario();
+  }
+  function carregaRascunhos() {
+    google.script.run
+      .withSuccessHandler((l) => { RASCUNHOS = l; renderCalendario(); })
+      .withFailureHandler((e) => toast(e.message))
+      .listarRascunhos();
   }
   function calClasseCheckin(x) {
     if (x.status === 'concluido') return 'cal-dia-ck-concluido';
@@ -1903,6 +1914,7 @@
     const porDia = {};
     const marca = (d, tipo) => { if (!porDia[d]) porDia[d] = {}; porDia[d][tipo] = (porDia[d][tipo] || 0) + 1; };
     RDOS.forEach((r) => { if (r.data) marca(r.data, 'rdo'); });
+    RASCUNHOS.forEach((r) => { if (r.data) marca(r.data, 'rascunho'); });
     CHECKIN.forEach((x) => { if (x.prazo && x.status !== 'cancelado') marca(x.prazo, calClasseCheckin(x)); });
     const hojeIso = iso(HOJE);
     const primeiro = new Date(CAL_ANO, CAL_MES, 1);
@@ -1913,9 +1925,9 @@
       const d = new Date(inicioGrade.getFullYear(), inicioGrade.getMonth(), inicioGrade.getDate() + i);
       const diso = iso(d);
       const info = porDia[diso] || {};
-      const pontos = ['rdo', 'cal-dia-ck-atrasado', 'cal-dia-ck-aberto', 'cal-dia-ck-concluido']
+      const pontos = ['rdo', 'rascunho', 'cal-dia-ck-atrasado', 'cal-dia-ck-aberto', 'cal-dia-ck-concluido']
         .filter((k) => info[k])
-        .map((k) => `<i class="bola ${k === 'rdo' ? 'cal-dia-rdo' : k}"></i>`).join('');
+        .map((k) => `<i class="bola ${k === 'rdo' ? 'cal-dia-rdo' : k === 'rascunho' ? 'cal-dia-rascunho' : k}"></i>`).join('');
       html += `<div class="cal-dia${d.getMonth() !== CAL_MES ? ' fora-mes' : ''}${diso === hojeIso ? ' hoje' : ''}${diso === CAL_DIA_SEL ? ' selecionado' : ''}" data-dia="${diso}">
         <span class="num">${d.getDate()}</span>
         <div class="pontos">${pontos}</div>
@@ -1929,19 +1941,26 @@
     const alvo = $('calDetalhe');
     if (!CAL_DIA_SEL) { alvo.innerHTML = ''; return; }
     const rdosDia = RDOS.filter((r) => r.data === CAL_DIA_SEL);
+    const rascDia = RASCUNHOS.filter((r) => r.data === CAL_DIA_SEL);
     const ckDia = CHECKIN.filter((x) => x.prazo === CAL_DIA_SEL);
     let html = `<div class="sub-tit">${dataBR(CAL_DIA_SEL)}</div>`;
-    if (!rdosDia.length && !ckDia.length) {
+    if (!rdosDia.length && !rascDia.length && !ckDia.length) {
       html += '<p class="vazio">Nada neste dia.</p>';
     } else {
       rdosDia.forEach((r) => {
-        html += `<div class="cal-item" data-abrir-rdo="${esc(r.id)}">
+        html += `<div class="cal-item" data-abrir-rdo="${esc(r.id)}" title="Clique para editar">
           <i class="bola cal-dia-rdo"></i>
           <span class="cal-item-txt"><strong>RDO</strong> · ${esc(r.local)} · ${esc(r.resp)}${r.atrasado ? ' <span class="chip atrasado">Fora do prazo</span>' : ''}</span>
         </div>`;
       });
+      rascDia.forEach((r) => {
+        html += `<div class="cal-item" data-abrir-rascunho="${esc(r.id)}" title="Clique para continuar">
+          <i class="bola cal-dia-rascunho"></i>
+          <span class="cal-item-txt"><strong>RDO rascunho</strong> · ${esc(r.local)} · ${esc(r.responsavel)}</span>
+        </div>`;
+      });
       ckDia.forEach((x) => {
-        html += `<div class="cal-item">
+        html += `<div class="cal-item" data-abrir-ck="${esc(x.id)}" title="Clique para editar">
           <i class="bola ${calClasseCheckin(x)}"></i>
           <span class="cal-item-txt"><strong>${esc(x.assunto)}</strong> · ${esc(x.responsavel)} ${ckStatusChip(x.status)}</span>
         </div>`;
@@ -1949,6 +1968,31 @@
     }
     alvo.innerHTML = html;
     alvo.querySelectorAll('[data-abrir-rdo]').forEach((el) => el.addEventListener('click', () => abrirRdo(el.dataset.abrirRdo)));
+    alvo.querySelectorAll('[data-abrir-rascunho]').forEach((el) => el.addEventListener('click', () => {
+      const r = RASCUNHOS.find((x) => x.id === el.dataset.abrirRascunho);
+      if (r) abrirRascunho(r);
+    }));
+    alvo.querySelectorAll('[data-abrir-ck]').forEach((el) => el.addEventListener('click', () => {
+      const x = CHECKIN.find((it) => it.id === el.dataset.abrirCk);
+      if (x) { mostra('checkin'); abrirCkForm(x); }
+    }));
+  }
+  /** Abre um rascunho de RDO (vindo do calendário) direto no formulário, sem disparar a
+   *  restauração automática de novoRdo (evita corrida com o buscarRascunho desta função). */
+  function abrirRascunho(r) {
+    novoRdo(true);
+    const comValor = (lista, v) => (!v || lista.includes(v) ? lista : lista.concat([v]));
+    const localNome = r.local || idParaNome(BASE.locais, r.local_id);
+    opcoes($('fLocal2'), comValor(LOCAIS, localNome), { valor: localNome });
+    opcoes($('fResp'), comValor(RESPONSAVEIS, r.responsavel), { valor: r.responsavel });
+    opcoes($('fCriador'), comValor(CRIADORES, r.criador), { valor: r.criador });
+    $('fData').value = r.data;
+    $('fNumero').value = numeroRdo(r.data);
+    toast('Carregando rascunho…');
+    google.script.run
+      .withSuccessHandler((d) => { if (d) preencheRascunho(d); })
+      .withFailureHandler((e) => toast(e.message))
+      .buscarRascunho(r.local_id, r.data, r.responsavel, r.criador);
   }
   $('calAnt').addEventListener('click', () => { CAL_MES--; if (CAL_MES < 0) { CAL_MES = 11; CAL_ANO--; } CAL_DIA_SEL = ''; renderCalendario(); });
   $('calProx').addEventListener('click', () => { CAL_MES++; if (CAL_MES > 11) { CAL_MES = 0; CAL_ANO++; } CAL_DIA_SEL = ''; renderCalendario(); });

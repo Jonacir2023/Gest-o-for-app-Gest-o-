@@ -384,6 +384,25 @@ function buscarRascunho(local_id, data, responsavel, criador) {
   return corpo;
 }
 
+/** Lista leve de todos os rascunhos de RDO em aberto (um por combinação), para o calendário. */
+function listarRascunhos() {
+  exigirUsuario_(PERFIS_RDO);
+  garantirAba_('rdo_rascunhos');
+  const locais = lerAba_('locais');
+  const nome = (id) => (locais.find((x) => x.id === id) || {}).nome || '';
+  return lerAba_('rdo_rascunhos')
+    .map((r) => ({
+      id: r.id,
+      data: isoData_(r.data),
+      local_id: r.local_id,
+      local: nome(r.local_id),
+      responsavel: r.responsavel,
+      criador: r.criador,
+      atualizado_em: textoData_(new Date(r.atualizado_em)),
+    }))
+    .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+}
+
 function validarRdo_(p) {
   if (!p.obra_id || !p.data || !p.local_id || !p.responsavel || !p.criador) return 'Preencha obra, data, local, responsável e criador.';
   for (const [nome, t] of [['manhã', p.manha], ['tarde', p.tarde]]) {
