@@ -70,6 +70,7 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 | `apps-script/Servidor.gs` | Todas as funções chamadas pela tela (`google.script.run`) e o acesso à planilha |
 | `apps-script/Formatacao.gs` | `prepararPlanilha` (formatação das abas, roda à mão no editor) |
 | `apps-script/Backup.gs` | `backupDiario` (cópia da planilha na pasta "Gestão GranSul - Backups", 30 mais recentes), `ativarBackup` (roda uma vez no editor: autoriza o Drive e agenda às 23h) |
+| `apps-script/Fotos.gs` | Fotos do RDO no Drive ("Gestão GranSul - Fotos RDO"): `salvarFotoDrive_`, `fotoBase64_`, `limparFotosAntigas` (a cada 15 dias, fotos com mais de 15 dias vão para a lixeira do Drive e `rdo_fotos.removida_em` é preenchido; gatilho criado por `ativarBackup`) |
 | `apps-script/Index.html` | A tela inteira: CSS, seções e JavaScript do navegador |
 | `scripts/verificar_sintaxe.js` | Verificador usado antes de publicar |
 | `index.html`, `pauta.html` (raiz) | Versão antiga em GitHub Pages; não é o app publicado |

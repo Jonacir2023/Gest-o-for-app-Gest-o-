@@ -6,8 +6,8 @@
  * para a lixeira do Drive (recuperáveis por 30 dias).
  *
  * Como ativar (uma vez, no editor do Apps Script): selecione ativarBackup e clique em Executar.
- * Ele autoriza o Drive (também libera o PDF do Relatório do dia), cria o gatilho diário
- * das 23h e já faz o primeiro backup.
+ * Ele autoriza o Drive (também libera o PDF do Relatório do dia e as fotos do RDO), cria o
+ * gatilho diário das 23h, o da limpeza quinzenal das fotos e já faz o primeiro backup.
  *
  * Para restaurar: abra a cópia do dia desejado no Drive e copie as abas necessárias
  * (botão direito na aba → Copiar para → planilha "Gestão GranSul").
@@ -25,6 +25,12 @@ function ativarBackup() {
     .filter((t) => t.getHandlerFunction() === 'backupDiario')
     .forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('backupDiario').timeBased().everyDays(1).atHour(BACKUP_HORA).create();
+  // Limpeza quinzenal das fotos do RDO (Fotos.gs), de madrugada
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === 'limparFotosAntigas')
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('limparFotosAntigas').timeBased().everyDays(FOTOS_DIAS_GUARDA).atHour(3).create();
+  pastaFotos_();
   return backupDiario();
 }
 

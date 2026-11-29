@@ -167,6 +167,9 @@ function detalheRdo(id) {
     eventos: lerAba_('rdo_eventos').filter((v) => v.rdo_id === id).map((v) => ({
       tipo: String(v.tipo || ''), desc: String(v.descricao || ''), prov: String(v.providencias || ''),
     })),
+    fotos: lerAba_('rdo_fotos').filter((f) => f.rdo_id === id).map((f) => ({
+      id: String(f.id), caminho: String(f.caminho || ''), legenda: String(f.legenda || ''), removida: !!f.removida_em,
+    })),
   };
 }
 
@@ -194,6 +197,12 @@ function salvarRdo(p) {
     if (erroCondutor) throw new Error((eq.codigo || 'Equipamento') + ': ' + erroCondutor);
   });
 
+  // Fotos: as novas vão para o Drive antes de qualquer gravação na planilha
+  const mantidas = (p.fotos_mantidas || []).map(String);
+  const novas = p.fotos || [];
+  if (mantidas.length + novas.length > FOTOS_MAX) throw new Error('No máximo ' + FOTOS_MAX + ' fotos por RDO.');
+  const arquivosNovos = novas.map((f, i) => salvarFotoDrive_(f, p, i + 1));
+
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -215,6 +224,7 @@ function salvarRdo(p) {
       if (String(r.local_id) === String(p.local_id) && isoData_(r.data) === p.data
         && String(r.encarregado) === String(p.responsavel) && String(r.apontador) === String(p.criador)) apagar.add(String(r.id));
     });
+    const fotosMantidas = lerAba_('rdo_fotos').filter((f) => mantidas.indexOf(String(f.id)) !== -1 && !f.removida_em);
     if (apagar.size) apagarRdos_(apagar, idRdo);
 
     anexarLinhas_('rdo', [{
@@ -274,8 +284,13 @@ function salvarRdo(p) {
     anexarLinhas_('rdo_eventos', (p.eventos || []).map((v) => ({
       id: Utilities.getUuid(), rdo_id: idRdo, tipo: v.tipo, descricao: v.descricao, providencias: v.providencias || '', criado_em: agora.toISOString(),
     })));
+    anexarLinhas_('rdo_fotos', fotosMantidas.map((f) => ({
+      id: Utilities.getUuid(), rdo_id: idRdo, caminho: f.caminho, legenda: f.legenda || '', criado_em: f.criado_em || agora.toISOString(),
+    })).concat(arquivosNovos.map((a) => ({
+      id: Utilities.getUuid(), rdo_id: idRdo, caminho: a.id, legenda: a.legenda, criado_em: agora.toISOString(),
+    }))));
 
-    return { id: idRdo, atrasado: atrasado };
+    return { id: idRdo, atrasado: atrasado, fotos: fotosMantidas.length + arquivosNovos.length };
   } finally {
     lock.releaseLock();
   }
@@ -379,6 +394,11 @@ function numeroRdo_(iso) {
   const p = (x) => { const [y, m, d] = x.split('-').map(Number); return Date.UTC(y, m - 1, d); };
   const n = Math.round((p(iso) - p(RDO_ANCORA_ISO)) / 86400000) + 1;
   return n > 0 ? String(n).padStart(2, '0') : '—';
+}
+/** "RDO 01" (ou "RDO 24-11-2026" antes do início da numeração): nome dos arquivos no Drive. */
+function nomeRdo_(iso) {
+  const n = numeroRdo_(iso);
+  return 'RDO ' + (n !== '—' ? n : iso.split('-').reverse().join('-'));
 }
 function somaDias_(iso, dias) {
   const [y, m, d] = iso.split('-').map(Number);
