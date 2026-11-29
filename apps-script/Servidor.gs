@@ -868,7 +868,7 @@ function renomearReferencias_(nome, coluna, antigo, novo) {
   const vals = faixa.getValues();
   let mudou = false;
   vals.forEach((r) => { if (String(r[0]) === String(antigo)) { r[0] = novo; mudou = true; } });
-  if (mudou) faixa.setValues(vals);
+  if (mudou) { faixa.setValues(vals); esquecerAbas_(); }
 }
 
 /** Classe pela função: "operador" ou "motorista" (vazio para as demais). */
@@ -910,7 +910,7 @@ function garantirCatalogo_() {
       lista[marca].forEach((modelo) => linhas.push([Utilities.getUuid(), tipo, marca, modelo, agora]));
     });
   });
-  if (linhas.length) aba.getRange(ultimaLinha_(aba) + 1, 1, linhas.length, 5).setValues(linhas);
+  if (linhas.length) { aba.getRange(ultimaLinha_(aba) + 1, 1, linhas.length, 5).setValues(linhas); esquecerAbas_(); }
 }
 
 /** Cria a aba especificacoes_veiculos e preenche cada tipo de ESPECIFICACOES_PADRAO que ainda não tem itens. */
@@ -929,7 +929,7 @@ function garantirEspecificacoes_() {
     if (existentes.some((x) => x.tipo === tipo)) return;
     ESPECIFICACOES_PADRAO[tipo].forEach((nome) => linhas.push([Utilities.getUuid(), tipo, nome, agora]));
   });
-  if (linhas.length) aba.getRange(ultimaLinha_(aba) + 1, 1, linhas.length, 4).setValues(linhas);
+  if (linhas.length) { aba.getRange(ultimaLinha_(aba) + 1, 1, linhas.length, 4).setValues(linhas); esquecerAbas_(); }
 }
 
 /** Cria a aba com o cabeçalho de TABELAS, se ainda não existir. */
@@ -939,6 +939,7 @@ function garantirAba_(nome) {
   const aba = ss.insertSheet(nome);
   aba.getRange(1, 1, 1, TABELAS[nome].length).setValues([TABELAS[nome]]);
   aba.setFrozenRows(1);
+  esquecerAbas_();
 }
 
 /** Apaga RDOs e todas as linhas ligadas a eles. */
@@ -961,6 +962,7 @@ function excluirLinhasOnde_(nome, coluna, ids) {
   if (manter.length === linhasComDados) return 0;
   aba.getRange(2, 1, v.length - 1, v[0].length).clearContent();
   if (manter.length) aba.getRange(2, 1, manter.length, v[0].length).setValues(manter);
+  esquecerAbas_();
   return linhasComDados - manter.length;
 }
 
@@ -985,18 +987,37 @@ function criarAbaUsuarios() {
 
 /* ---------------- Utilitários ---------------- */
 
+/**
+ * Abas já lidas nesta chamada ao servidor (cada google.script.run é uma execução nova, então
+ * nada fica velho entre chamadas). Qualquer gravação esquece tudo; lerAba_ devolve cópias,
+ * para uma função não alterar o que outra vai ler.
+ */
+let ABAS_LIDAS_ = {};
+function esquecerAbas_() { ABAS_LIDAS_ = {}; }
+
 function lerAba_(nome) {
-  const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
-  if (!aba) throw new Error('Aba não encontrada: ' + nome);
-  const v = aba.getDataRange().getValues();
-  if (v.length < 2) return [];
-  const cab = v[0].map(String);
-  // A primeira coluna é sempre a chave do registro; célula só com FALSE (caixa de seleção) não conta como linha.
-  return v.slice(1).filter((r) => r[0] !== '' && r[0] !== null).map((r) => {
-    const o = {};
-    cab.forEach((c, i) => { o[c] = r[i]; });
-    return o;
-  });
+  if (!ABAS_LIDAS_[nome]) {
+    const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
+    if (!aba) throw new Error('Aba não encontrada: ' + nome);
+    const v = aba.getDataRange().getValues();
+    const cab = v.length ? v[0].map(String) : [];
+    // A primeira coluna é sempre a chave do registro; célula só com FALSE (caixa de seleção) não conta como linha.
+    ABAS_LIDAS_[nome] = v.length < 2 ? [] : v.slice(1).filter((r) => r[0] !== '' && r[0] !== null).map((r) => {
+      const o = {};
+      cab.forEach((c, i) => { o[c] = r[i]; });
+      return o;
+    });
+  }
+  return ABAS_LIDAS_[nome].map((o) => Object.assign({}, o));
+}
+
+/** Número da linha (2 em diante) do registro com esta chave na coluna A; -1 se não existe. Lê só a coluna A. */
+function linhaDoId_(aba, id) {
+  const ultima = ultimaLinha_(aba);
+  if (ultima < 2) return -1;
+  const ids = aba.getRange(2, 1, ultima - 1, 1).getValues();
+  const i = ids.findIndex((r) => String(r[0]) === String(id));
+  return i < 0 ? -1 : i + 2;
 }
 
 function anexarLinhas_(nome, objetos) {
@@ -1005,6 +1026,7 @@ function anexarLinhas_(nome, objetos) {
   const cab = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].map(String);
   const linhas = objetos.map((o) => cab.map((c) => (o[c] === undefined || o[c] === null ? '' : o[c])));
   aba.getRange(ultimaLinha_(aba) + 1, 1, linhas.length, cab.length).setValues(linhas);
+  esquecerAbas_();
 }
 
 /** Última linha com chave na coluna A (getLastRow conta caixas de seleção e valores soltos). */
@@ -1017,23 +1039,24 @@ function ultimaLinha_(aba) {
 
 function atualizarCelula_(nome, id, coluna, valor) {
   const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
-  const v = aba.getDataRange().getValues();
-  const cab = v[0].map(String);
-  const ci = cab.indexOf(coluna);
-  const ri = v.findIndex((r, i) => i > 0 && String(r[0]) === String(id));
-  if (ri > 0 && ci >= 0) aba.getRange(ri + 1, ci + 1).setValue(valor);
+  const ci = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].map(String).indexOf(coluna);
+  const ri = ci >= 0 ? linhaDoId_(aba, id) : -1;
+  if (ri > 1) aba.getRange(ri, ci + 1).setValue(valor);
+  esquecerAbas_();
 }
 
 /** Atualiza vários campos de uma linha numa única gravação. */
 function atualizarLinha_(nome, id, dados) {
   const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
-  const v = aba.getDataRange().getValues();
-  const cab = v[0].map(String);
-  const ri = v.findIndex((r, i) => i > 0 && String(r[0]) === String(id));
-  if (ri < 1) throw new Error('Registro não encontrado.');
-  const linha = v[ri].slice();
+  const n = aba.getLastColumn();
+  const cab = aba.getRange(1, 1, 1, n).getValues()[0].map(String);
+  const ri = linhaDoId_(aba, id);
+  if (ri < 2) throw new Error('Registro não encontrado.');
+  const faixa = aba.getRange(ri, 1, 1, n);
+  const linha = faixa.getValues()[0];
   Object.keys(dados).forEach((c) => { const ci = cab.indexOf(c); if (ci >= 0) linha[ci] = dados[c]; });
-  aba.getRange(ri + 1, 1, 1, linha.length).setValues([linha]);
+  faixa.setValues([linha]);
+  esquecerAbas_();
 }
 
 /** Remove a linha do registro (só para cadastros sem uso). */
@@ -1042,6 +1065,7 @@ function excluirLinha_(nome, id) {
   const v = aba.getRange(1, 1, ultimaLinha_(aba), 1).getValues();
   const ri = v.findIndex((r, i) => i > 0 && String(r[0]) === String(id));
   if (ri > 0) aba.deleteRow(ri + 1);
+  esquecerAbas_();
 }
 
 function ativo_(v) {
