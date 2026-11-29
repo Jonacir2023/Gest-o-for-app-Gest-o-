@@ -727,6 +727,67 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + '</body></html>';
 }
 
+/** PDF com a lista atual de check-in (todos os status), para impressão fora de um RDO específico. */
+function relatorioCheckinPdf() {
+  const u = exigirUsuario_(PERFIS_RDO.concat(['lider']));
+  const ORDEM = { a_fazer: 0, fazendo: 1, concluido: 2, cancelado: 3 };
+  const itens = lerAba_('checkin_itens').map((c) => ({
+    assunto: String(c.assunto || ''), area: String(c.area || ''), responsavel: String(c.responsavel || ''),
+    descricao: String(c.descricao || ''), prioridade: String(c.prioridade || ''), status: String(c.status || 'a_fazer'),
+    prazo: isoData_(c.prazo_atual), atencao: ativo_(c.atencao_especial),
+  })).sort((a, b) => (ORDEM[a.status] - ORDEM[b.status]) || String(a.prazo || '9').localeCompare(String(b.prazo || '9')));
+  const html = montarHtmlCheckin_(itens, u.nome);
+  const nome = 'Check-in ' + Utilities.formatDate(new Date(), FUSO, 'dd-MM-yyyy') + '.pdf';
+  const blob = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nome);
+  const pasta = pastaRelatorios_();
+  const antigos = pasta.getFilesByName(nome);
+  while (antigos.hasNext()) antigos.next().setTrashed(true);
+  const arquivo = pasta.createFile(blob);
+  return { nome: nome, url: arquivo.getUrl(), base64: Utilities.base64Encode(blob.getBytes()), itens: itens.length };
+}
+
+/** PDF simples da lista de check-in (A4). */
+function montarHtmlCheckin_(itens, quem) {
+  const e = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+  const br = (iso) => (iso ? String(iso).split('-').reverse().join('/') : '—');
+  const hoje = isoData_(new Date());
+  const STATUS = { a_fazer: ['A FAZER', 'cinza'], fazendo: ['FAZENDO', 'amarelo'], concluido: ['CONCLUÍDO', 'verde'], cancelado: ['CANCELADO', 'vermelho'] };
+  const PRIOR = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+  const emitido = Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm');
+  const linhas = itens.map((x) => {
+    const st = STATUS[x.status] || [x.status.toUpperCase(), 'cinza'];
+    const vencido = x.prazo && x.prazo < hoje && x.status !== 'concluido' && x.status !== 'cancelado';
+    return '<tr><td>' + (x.atencao ? '<b>★</b> ' : '') + '<b>' + e(x.assunto) + '</b>'
+      + (x.descricao ? '<div class="obs">' + e(x.descricao) + '</div>' : '') + '</td>'
+      + '<td>' + e(x.area || '—') + '</td><td>' + e(x.responsavel || '—') + '</td>'
+      + '<td class="c">' + e(PRIOR[x.prioridade] || x.prioridade || '—') + '</td>'
+      + '<td class="c">' + (x.prazo ? (vencido ? '<span class="atraso">' + br(x.prazo) + '</span>' : br(x.prazo)) : '—') + '</td>'
+      + '<td class="c"><span class="chip ' + st[1] + '">' + st[0] + '</span></td></tr>';
+  }).join('');
+  return '<html><head><meta charset="utf-8"><style>'
+    + '@page{size:A4;margin:14mm 12mm;}'
+    + 'body{font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#1F2D3D;margin:0;}'
+    + '.topo{width:100%;border-collapse:collapse;border-bottom:2.5px solid #2E3E50;margin-bottom:12px;}.topo td{padding:0 0 8px;vertical-align:middle;}'
+    + '.marca{width:42px;height:42px;background:#2E3E50;color:#fff;font-weight:bold;font-size:13pt;text-align:center;line-height:42px;}'
+    + '.titulo{font-size:17pt;font-weight:bold;letter-spacing:.3px;padding-left:12px !important;}.titulo div{font-size:9pt;font-weight:normal;color:#5B6B7A;margin-top:2px;}'
+    + '.grade{width:100%;border-collapse:collapse;margin-bottom:6px;}.grade tr{page-break-inside:avoid;}'
+    + '.grade th{background:#F5F7F9;color:#4A5866;text-align:left;font-size:7.8pt;letter-spacing:.5px;text-transform:uppercase;}'
+    + '.grade th,.grade td{border:1px solid #E3E7EB;padding:6px 8px;vertical-align:middle;}'
+    + '.c{text-align:center;}.vazio{text-align:center;color:#7A8896;}'
+    + '.obs{font-size:8pt;color:#5B6B7A;margin-top:2px;}'
+    + '.chip{display:inline-block;padding:2px 7px;border-radius:9px;font-size:6.8pt;font-weight:bold;letter-spacing:.3px;}'
+    + '.chip.verde{background:#E1F3EA;color:#1E6B52;}.chip.vermelho{background:#F8E5E3;color:#B3261E;}'
+    + '.chip.amarelo{background:#FFF4D6;color:#7A5200;}.chip.cinza{background:#EEF1F4;color:#4A5866;}.atraso{color:#B3261E;font-weight:bold;}'
+    + '.rodape{margin-top:22px;border-top:1px solid #E3E7EB;padding-top:6px;text-align:center;font-size:7.5pt;color:#9AA6B2;}'
+    + '</style></head><body>'
+    + '<table class="topo"><tr><td style="width:46px;"><div class="marca">GS</div></td>'
+    + '<td class="titulo">CHECK-IN<div>Gestão GranSul</div></td></tr></table>'
+    + '<table class="grade"><tr><th>Assunto</th><th>Área</th><th>Responsável</th><th class="c">Prioridade</th><th class="c">Prazo</th><th class="c">Situação</th></tr>'
+    + (linhas || '<tr><td class="vazio" colspan="6">Nenhum item de check-in</td></tr>') + '</table>'
+    + '<div class="rodape">Check-in · ' + itens.length + ' item' + (itens.length === 1 ? '' : 's') + ' · Gerado pelo app Gestão GranSul em ' + emitido + ' por ' + e(quem) + '</div>'
+    + '</body></html>';
+}
+
 /* ---------------- Check-in ---------------- */
 
 function listarCheckin() {

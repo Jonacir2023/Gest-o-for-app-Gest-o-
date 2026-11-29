@@ -648,6 +648,37 @@
       </div>
     </section>
 
+    <!-- ============ RELATÓRIOS ============ -->
+    <section id="vRelatorios" hidden>
+      <div class="trilha">Gestão · Relatórios</div>
+      <div class="pagina-cab">
+        <h1>Relatórios</h1>
+        <div class="espaco"></div>
+        <button class="btn voltar-inicio" data-rota="inicio">&larr; Início</button>
+      </div>
+
+      <div class="cartao"><div class="cartao-corpo">
+        <strong style="color:var(--azul)">RDO do dia</strong>
+        <p class="ajuda" style="margin:6px 0 10px">Relatório completo da data escolhida: atividades, efetivo, equipamentos, eventos, fotos e o check-in em aberto.</p>
+        <div class="grade" style="grid-template-columns: repeat(3, minmax(0,1fr));align-items:end">
+          <div><label for="relData">Data</label><input type="date" id="relData"></div>
+          <div><button class="btn primario" id="btnRelRdo">Gerar PDF do RDO</button></div>
+          <div><span id="relLinkRdo" class="ajuda"></span></div>
+        </div>
+        <p class="msg-erro" id="relRdoMsg"></p>
+      </div></div>
+
+      <div class="cartao"><div class="cartao-corpo">
+        <strong style="color:var(--azul)">Check-in</strong>
+        <p class="ajuda" style="margin:6px 0 10px">Lista atual de todos os itens do check-in (a fazer, fazendo, concluídos e cancelados).</p>
+        <div class="grade" style="grid-template-columns: repeat(3, minmax(0,1fr));align-items:end">
+          <div><button class="btn primario" id="btnRelCheckin">Gerar PDF do Check-in</button></div>
+          <div><span id="relLinkCheckin" class="ajuda"></span></div>
+        </div>
+        <p class="msg-erro" id="relCheckinMsg"></p>
+      </div></div>
+    </section>
+
     <!-- ============ INÍCIO (painel de acesso) ============ -->
     <section id="vInicio" hidden>
       <div class="trilha">Início</div>
@@ -663,7 +694,7 @@
             <a href="#" class="tema-botao" data-rota="checkin"><span class="tema-rot">Check-in</span></a>
             <a href="#lista" class="tema-botao" data-rota="lista"><span class="tema-rot">RDO</span></a>
             <a href="#" class="tema-botao" data-rota="calendario"><span class="tema-rot">Calendário</span></a>
-            <a href="#" class="tema-botao breve"><span class="tema-rot">Relatórios</span><span class="tema-tag">em breve</span></a>
+            <a href="#" class="tema-botao" data-rota="relatorios"><span class="tema-rot">Relatórios</span></a>
           </div>
         </div>
         <div class="tema-cartao">
@@ -1153,7 +1184,7 @@
 
   /* ====================== NAVEGAÇÃO ====================== */
   function mostra(rota) {
-    const vistas = { lista: 'vLista', form: 'vForm', checkin: 'vCheckin', pauta: 'vPauta', cadastros: 'vCadastros', inicio: 'vInicio' };
+    const vistas = { lista: 'vLista', form: 'vForm', checkin: 'vCheckin', pauta: 'vPauta', cadastros: 'vCadastros', relatorios: 'vRelatorios', inicio: 'vInicio' };
     Object.keys(vistas).forEach((k) => { $(vistas[k]).hidden = k !== rota; });
     window.scrollTo(0, 0);
   }
@@ -1326,9 +1357,55 @@
     else if (r === 'equip') abrirCadastros('equipamentos');
     else if (r === 'efetivo') abrirCadastros('colaboradores');
     else if (r === 'atividades') abrirCadastros('atividades_padrao');
+    else if (r === 'relatorios') { mostra('relatorios'); abrirRelatorios(); }
     else if (r === 'inicio') { mostra('inicio'); abrirInicio(); }
     else toast('Módulo ainda não disponível. Em construção.');
   }));
+  function abrirRelatorios() {
+    if (!$('relData').value) $('relData').value = iso(HOJE);
+    $('relLinkRdo').textContent = ''; $('relRdoMsg').textContent = '';
+    $('relLinkCheckin').textContent = ''; $('relCheckinMsg').textContent = '';
+  }
+  $('btnRelRdo').addEventListener('click', () => {
+    const d = $('relData').value;
+    if (!d) { $('relRdoMsg').textContent = 'Escolha a data.'; return; }
+    const btn = $('btnRelRdo');
+    btn.disabled = true; btn.textContent = 'Gerando…'; $('relLinkRdo').textContent = ''; $('relRdoMsg').textContent = '';
+    google.script.run
+      .withSuccessHandler((r) => {
+        btn.disabled = false; btn.textContent = 'Gerar PDF do RDO';
+        $('relLinkRdo').innerHTML = `<a href="${esc(r.url)}" target="_blank" rel="noopener">Abrir PDF (${r.rdos} RDO${r.rdos > 1 ? 's' : ''})</a>`;
+        try {
+          const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          a.download = r.nome;
+          document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { /* sem download direto: fica o link para o Drive */ }
+        toast('Relatório gerado.');
+      })
+      .withFailureHandler((e) => { btn.disabled = false; btn.textContent = 'Gerar PDF do RDO'; $('relRdoMsg').textContent = e.message; })
+      .relatorioDiaPdf(d);
+  });
+  $('btnRelCheckin').addEventListener('click', () => {
+    const btn = $('btnRelCheckin');
+    btn.disabled = true; btn.textContent = 'Gerando…'; $('relLinkCheckin').textContent = ''; $('relCheckinMsg').textContent = '';
+    google.script.run
+      .withSuccessHandler((r) => {
+        btn.disabled = false; btn.textContent = 'Gerar PDF do Check-in';
+        $('relLinkCheckin').innerHTML = `<a href="${esc(r.url)}" target="_blank" rel="noopener">Abrir PDF (${r.itens} item${r.itens === 1 ? '' : 's'})</a>`;
+        try {
+          const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+          a.download = r.nome;
+          document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { /* sem download direto: fica o link para o Drive */ }
+        toast('Relatório gerado.');
+      })
+      .withFailureHandler((e) => { btn.disabled = false; btn.textContent = 'Gerar PDF do Check-in'; $('relCheckinMsg').textContent = e.message; })
+      .relatorioCheckinPdf();
+  });
   $('btnNovo').addEventListener('click', novoRdo);
   $('btnRelDia').addEventListener('click', () => {
     const d = $('fData').value;
