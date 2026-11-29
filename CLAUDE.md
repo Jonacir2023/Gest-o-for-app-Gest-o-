@@ -67,7 +67,7 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 **Servidor.gs, por módulo**
 - Acesso e sessão: `doGet`, `usuarioAtual_`, `exigirUsuario_` (aba `usuarios`: email, nome, perfil, ativo), `dadosSessao`, `carregarBase`.
 - RDO: `listarRdos`, `detalheRdo`, `salvarRdo` (apaga o anterior de mesma data+responsável+criador via `apagarRdos_`), `validarRdo_`, `excluirRdo`, trava `dentroJanelaTrava_`.
-- Relatório do dia: `relatorioDiaPdf` → `montarHtmlRelatorio_` → PDF no Drive (`pastaRelatorios_`; exige `autorizarDrive` uma vez).
+- Relatório do dia: `relatorioDiaPdf` → `montarHtmlRelatorio_` (layout do modelo RDO: resumo geral, clima, lançamentos, atividades, efetivo por função/empresa, equipamentos, eventos, observações, resumo da semana e do mês via `resumoPeriodo_`, assinaturas) → PDF no Drive (`pastaRelatorios_`; exige `ativarBackup` ou `autorizarDrive` uma vez). Nº do RDO: `numeroRdo_` (26/11/2026 = 01, igual ao `numeroRdo` do Index.html).
 - Check-in: `listarCheckin`, `salvarCheckin`. Pauta: `listarLideresPauta`, `entrarPauta`, `listarPauta`, `salvarPautaItem`, `espelharNoCheckin_`.
 - Cadastros genéricos: config `CADASTROS` (obrig, unico, baixa, usos, renomeia) + `carregarCadastros`, `salvarCadastro`, `excluirCadastro`, `CAMPOS_NUMERICOS`, `ROTULOS`.
 - Motorista/operador: `classeFuncao_`, `classeExigida_`, `motoristaApto_`, `condutorInvalido_`, `situacaoVencimento_`.

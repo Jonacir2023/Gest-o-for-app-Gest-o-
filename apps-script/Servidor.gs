@@ -142,12 +142,16 @@ function detalheRdo(id) {
     manha: tempo('manha'), tarde: tempo('tarde'), observacoes: String(r.observacoes || ''),
     efetivo: lerAba_('rdo_efetivo').filter((e) => e.rdo_id === id).map((e) => ({
       nome: String(e.colaborador || ''), presente: e.presente === '' ? true : ativo_(e.presente), motivo: String(e.motivo_ausencia || ''),
-      setor: String(e.categoria || ''), empresa: String(e.grupo_terceiro || ''),
+      setor: String(e.categoria || ''),
+      empresa: String(e.grupo_terceiro || (pessoas.find((x) => String(x.nome) === String(e.colaborador)) || {}).grupo_terceiro || ''),
+      funcao: String((pessoas.find((x) => String(x.nome) === String(e.colaborador)) || {}).funcao || ''),
     })),
     equipamentos: lerAba_('rdo_equipamentos').filter((q) => q.rdo_id === id).map((q) => {
       const manha = ativo_(q.parado_manha);
       const tarde = ativo_(q.parado_tarde);
+      const cad = equipamentos.find((x) => x.id === q.equipamento_id) || equipamentos.find((x) => String(x.codigo) === String(q.equipamento_codigo)) || {};
       return {
+        tipo: String(cad.tipo || ''), marca: String(cad.descricao || q.descricao || ''), modelo: String(cad.modelo || ''),
         codigo: String(q.equipamento_codigo || nome(equipamentos, q.equipamento_id, 'codigo')),
         situacao: String(q.status || 'operando'), operador: nome(pessoas, q.operador_id, 'nome') || String(q.operador || ''),
         ini: num(q.medicao_inicial), fim: num(q.medicao_final),
@@ -334,8 +338,14 @@ function relatorioDiaPdf(dataIso) {
   const ids = lerAba_('rdo').filter((r) => !r.substituido_por && isoData_(r.data) === dataIso).map((r) => r.id);
   if (!ids.length) throw new Error('Nenhum RDO em ' + dataIso.split('-').reverse().join('/') + '.');
   const lista = ids.map((id) => detalheRdo(id)).sort((a, b) => a.local.localeCompare(b.local, 'pt-BR'));
-  const obra = (lerAba_('projetos').find((x) => x.id === lista[0].obra_id) || {}).nome || '';
-  const html = montarHtmlRelatorio_(dataIso, lista, obra, u.nome);
+  const projeto = lerAba_('projetos').find((x) => x.id === lista[0].obra_id) || {};
+  const semana = semanaDe_(dataIso);
+  const mes = dataIso.slice(0, 8) + '01';
+  const html = montarHtmlRelatorio_(dataIso, lista, {
+    obra: String(projeto.nome || ''), cliente: String(projeto.cliente || ''), quem: u.nome, numero: numeroRdo_(dataIso),
+    semana: resumoPeriodo_(semana, dataIso, somaDias_(semana, 6)),
+    mes: resumoPeriodo_(mes, dataIso, ultimoDiaMes_(dataIso)),
+  });
   const nome = 'RDO ' + dataIso + '.pdf';
   const blob = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nome);
   const pasta = pastaRelatorios_();
@@ -362,92 +372,209 @@ function autorizarDrive() {
   pastaRelatorios_();
 }
 
-function montarHtmlRelatorio_(dataIso, lista, obra, quem) {
-  const e = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/** Nº do RDO: dias desde 26/11/2026 (= RDO 01). Mesma regra de numeroRdo no Index.html. */
+const RDO_ANCORA_ISO = '2026-11-26';
+function numeroRdo_(iso) {
+  const p = (x) => { const [y, m, d] = x.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const n = Math.round((p(iso) - p(RDO_ANCORA_ISO)) / 86400000) + 1;
+  return n > 0 ? String(n).padStart(2, '0') : '—';
+}
+function somaDias_(iso, dias) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+}
+/** Segunda-feira da semana da data. */
+function semanaDe_(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return somaDias_(iso, -((dow + 6) % 7));
+}
+function ultimoDiaMes_(iso) {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Totais de um período (até a data do relatório): dias com RDO, efetivo médio por dia e serviços somados. */
+function resumoPeriodo_(ini, ate, fimPeriodo) {
+  const dataDe = {};
+  lerAba_('rdo').forEach((r) => {
+    const d = isoData_(r.data);
+    if (!r.substituido_por && d >= ini && d <= ate) dataDe[r.id] = d;
+  });
+  const dias = {};
+  Object.keys(dataDe).forEach((id) => { dias[dataDe[id]] = dias[dataDe[id]] || {}; });
+  lerAba_('rdo_efetivo').forEach((e) => {
+    const d = dataDe[e.rdo_id];
+    if (d && (e.presente === '' || ativo_(e.presente))) dias[d][String(e.colaborador)] = 1;
+  });
+  const nDias = Object.keys(dias).length;
+  const pessoasDia = Object.keys(dias).reduce((t, d) => t + Object.keys(dias[d]).length, 0);
+  const unidades = lerAba_('unidades_medida');
+  const soma = {};
+  lerAba_('rdo_atividades').forEach((a) => {
+    if (!dataDe[a.rdo_id]) return;
+    const q = parseFloat(String(a.quantidade).replace(',', '.'));
+    if (isNaN(q)) return;
+    const un = String((unidades.find((x) => x.id === a.unidade_id) || {}).sigla || '');
+    const k = String(a.atividade || '') + '|' + un;
+    soma[k] = (soma[k] || 0) + q;
+  });
+  const servicos = Object.keys(soma).map((k) => { const [nome, un] = k.split('|'); return { nome: nome, un: un, total: soma[k] }; })
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  return { ini: ini, ate: ate, fim: fimPeriodo, dias: nDias, media: nDias ? Math.round(pessoasDia / nDias) : 0, servicos: servicos };
+}
+
+/** Relatório Diário de Obra (PDF A4): todos os RDOs da data num único documento. */
+function montarHtmlRelatorio_(dataIso, lista, c) {
+  const e = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
   const br = (iso) => (iso ? String(iso).split('-').reverse().join('/') : '—');
-  const CLIMA = { sol: 'Sol', nublado: 'Nublado', chuva: 'Chuva' };
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const CLIMA = { sol: 'Limpo', nublado: 'Nublado', chuva: 'Chuva' };
   const OPER = { operacao: 'Com operação', sem_operacao: 'Sem operação' };
-  const SIT = { operando: 'Operando', parado: 'Parado (quebra)', manutencao: 'Manutenção' };
-  const PER = { manha: 'Manhã', tarde: 'Tarde', ambos: 'Manhã e tarde' };
+  const PER = { manha: 'manhã', tarde: 'tarde', ambos: 'manhã e tarde' };
   const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
   const fmt = (n) => (n === null ? '—' : String(Math.round(n * 100) / 100).replace('.', ','));
-  const tabela = (cab, linhas) => (linhas.length
-    ? '<table><tr>' + cab.map((c) => '<th>' + e(c) + '</th>').join('') + '</tr>'
-      + linhas.map((l) => '<tr>' + l.map((c) => '<td>' + e(c) + '</td>').join('') + '</tr>').join('') + '</table>'
-    : '<p class="vazio">Sem registros.</p>');
-  const tempo = (t) => [CLIMA[t.clima] || '—', OPER[t.operacao] || '—', t.motivo, t.clima === 'chuva' && t.mm !== '' ? t.mm + ' mm' : '']
-    .filter(Boolean).join(' · ');
+  const uniq = (arr) => arr.filter((x, i) => x && arr.indexOf(x) === i);
+  const secao = (t) => '<div class="secao">' + e(t) + '</div>';
+  const tabela = (cab, linhas, alinhar, vazio) => '<table class="grade"><tr>' + cab.map((h, i) => '<th class="' + (alinhar[i] || '') + '">' + e(h) + '</th>').join('') + '</tr>'
+    + (linhas.length ? linhas.map((l) => '<tr>' + l.map((v, i) => '<td class="' + (alinhar[i] || '') + '">' + v + '</td>').join('') + '</tr>').join('')
+      : '<tr><td class="vazio" colspan="' + cab.length + '">' + e(vazio || 'Sem registros') + '</td></tr>') + '</table>';
 
-  // Efetivo: por pessoa (presente em qualquer RDO conta como presente) e por setor
+  // Efetivo do dia: pessoa presente em qualquer RDO conta uma vez; agrupado por função e empresa
   const pessoas = {};
   lista.forEach((r) => r.efetivo.forEach((p) => {
-    const k = p.nome;
-    if (!pessoas[k]) pessoas[k] = { nome: p.nome, setor: p.setor, empresa: p.empresa, presente: false, motivo: '', locais: [] };
-    pessoas[k].presente = pessoas[k].presente || p.presente;
-    if (!p.presente && !pessoas[k].motivo) pessoas[k].motivo = p.motivo;
-    if (pessoas[k].locais.indexOf(r.local) === -1) pessoas[k].locais.push(r.local);
+    if (!pessoas[p.nome]) pessoas[p.nome] = { funcao: p.funcao || p.setor || 'Sem função', empresa: p.empresa || '—', presente: false, motivo: '' };
+    pessoas[p.nome].presente = pessoas[p.nome].presente || p.presente;
+    if (!p.presente && !pessoas[p.nome].motivo) pessoas[p.nome].motivo = p.motivo;
   }));
-  const listaPessoas = Object.keys(pessoas).map((k) => pessoas[k]).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  const presentes = listaPessoas.filter((p) => p.presente).length;
-  const porSetor = {};
-  listaPessoas.forEach((p) => {
-    const s = p.setor || 'Sem setor';
-    porSetor[s] = porSetor[s] || { presentes: 0, ausentes: 0 };
-    porSetor[s][p.presente ? 'presentes' : 'ausentes'] += 1;
-  });
+  const nomes = Object.keys(pessoas);
+  const presentes = nomes.filter((n) => pessoas[n].presente);
+  const ausentes = nomes.filter((n) => !pessoas[n].presente).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const grupos = {};
+  presentes.forEach((n) => { const k = pessoas[n].funcao + '|' + pessoas[n].empresa; grupos[k] = (grupos[k] || 0) + 1; });
+  const linhasEfetivo = Object.keys(grupos).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+    .map((k) => { const [f, emp] = k.split('|'); return [e(f), e(emp), String(grupos[k])]; });
 
-  // Atividades: lista e soma por atividade + unidade
+  // Atividades
   const atividades = [];
-  const soma = {};
   lista.forEach((r) => r.atividades.forEach((a) => {
-    atividades.push([a.local || r.local, a.nome, a.desc, a.qtd === '' ? '—' : String(a.qtd).replace('.', ',') + (a.un ? ' ' + a.un : ''),
-      a.par ? 'Sim' + (a.mot ? ' – ' + a.mot : '') : 'Não']);
-    const q = num(a.qtd);
-    if (q !== null) { const k = a.nome + '|' + a.un; soma[k] = (soma[k] || 0) + q; }
+    atividades.push([String(atividades.length + 1).padStart(2, '0'),
+      e(a.nome) + (a.desc ? '<div class="obs">' + e(a.desc) + '</div>' : ''), e(a.local || r.local),
+      a.qtd === '' ? '—' : e(fmt(num(a.qtd)) + (a.un ? ' ' + a.un : '')),
+      a.par ? '<span class="chip vermelho">PARALISADA</span>' + (a.mot ? '<div class="obs">' + e(a.mot) + '</div>' : '') : '<span class="chip verde">EXECUTADA</span>']);
   }));
+  const paralisadas = lista.reduce((t, r) => t + r.atividades.filter((a) => a.par).length, 0);
 
-  const equipamentos = [];
+  // Máquinas e equipamentos: iguais (tipo, descrição, situação) somados
+  const situacao = (q) => (q.situacao === 'operando' ? 'Em operação'
+    : q.situacao === 'manutencao' ? 'Manutenção' + (q.motivo ? ' (' + q.motivo + ')' : '')
+      : 'Parado (' + (q.motivo || 'sem justificativa') + (q.periodo ? ', ' + (PER[q.periodo] || q.periodo) : '') + ')');
+  const eqs = {};
   lista.forEach((r) => r.equipamentos.forEach((q) => {
+    const desc = [q.codigo, [q.marca, q.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' – ');
+    const k = [q.tipo || '—', desc, situacao(q)].join('|');
+    eqs[k] = eqs[k] || { n: 0, horas: 0, temHoras: false };
+    eqs[k].n += 1;
     const ini = num(q.ini); const fim = num(q.fim);
-    equipamentos.push([q.codigo, r.local, SIT[q.situacao] || q.situacao, q.operador || '—',
-      q.situacao === 'operando' ? fmt(ini) + ' → ' + fmt(fim) : '—',
-      q.situacao === 'operando' && ini !== null && fim !== null ? fmt(fim - ini) + ' h' : '—',
-      q.situacao === 'operando' ? '—' : (q.motivo || '—') + (q.periodo ? ' (' + (PER[q.periodo] || q.periodo) + ')' : '')]);
+    if (q.situacao === 'operando' && ini !== null && fim !== null && fim >= ini) { eqs[k].horas += fim - ini; eqs[k].temHoras = true; }
   }));
+  const linhasEq = Object.keys(eqs).sort((a, b) => a.localeCompare(b, 'pt-BR')).map((k) => {
+    const [tipo, desc, sit] = k.split('|');
+    return [e(tipo), e(desc), e(sit), eqs[k].temHoras ? fmt(eqs[k].horas) + ' h' : '—', eqs[k].n + ' un.'];
+  });
+  const parados = lista.reduce((t, r) => t + r.equipamentos.filter((q) => q.situacao !== 'operando').length, 0);
+  const nEquip = lista.reduce((t, r) => t + r.equipamentos.length, 0);
 
   const eventos = [];
-  lista.forEach((r) => r.eventos.forEach((v) => eventos.push([v.tipo, r.local, v.desc, v.prov || '—'])));
+  lista.forEach((r) => r.eventos.forEach((v) => eventos.push([e(v.tipo), e(r.local), e(v.desc), e(v.prov || '—')])));
+  const chuva = lista.reduce((t, r) => t + (num(r.manha.mm) || 0) + (num(r.tarde.mm) || 0), 0);
+
+  // Condições climáticas: um par manhã/tarde por local
+  const clima = [];
+  lista.forEach((r) => [['Manhã', r.manha], ['Tarde', r.tarde]].forEach(([per, t]) => clima.push([
+    e(per + (lista.length > 1 ? ' · ' + r.local : '')),
+    e((OPER[t.operacao] || '—') + (t.operacao === 'sem_operacao' && t.motivo ? ' (' + t.motivo + ')' : '')),
+    e((CLIMA[t.clima] || '—') + (t.clima === 'chuva' && t.ini ? ' ' + t.ini + (t.fim ? '–' + t.fim : '') : '')),
+    e(fmt(num(t.mm) || 0)),
+  ])));
+
+  const resumo = (titulo, p) => secao(titulo)
+    + '<table class="grade chave"><tr><td>DIAS COM REGISTRO</td><td class="c">' + p.dias + '</td></tr>'
+    + '<tr><td>EFETIVO MÉDIO/DIA</td><td class="c">' + p.media + '</td></tr></table>'
+    + tabela(['Serviço', 'Total acumulado'], p.servicos.map((s) => [e(s.nome), '<b>' + e(fmt(s.total) + (s.un ? ' ' + s.un : '')) + '</b>']), ['', 'd'], 'Nenhum serviço lançado no período');
+  const mesNome = MESES[Number(dataIso.slice(5, 7)) - 1] + ' de ' + dataIso.slice(0, 4);
+  const locais = uniq(lista.map((r) => r.local)).join(', ');
+  const apontadores = uniq(lista.map((r) => r.criador));
+  const emitido = Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm');
 
   return '<html><head><meta charset="utf-8"><style>'
-    + 'body{font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#1F2D3D;margin:18px;}'
-    + 'h1{font-size:15pt;margin:0 0 2px;color:#24374B;}h2{font-size:11pt;color:#24374B;border-bottom:1.5px solid #24374B;padding-bottom:2px;margin:14px 0 6px;}'
-    + '.sub{color:#555;margin:0 0 8px;}table{width:100%;border-collapse:collapse;margin-bottom:4px;}'
-    + 'th{background:#E9EEF2;text-align:left;font-size:8.5pt;}th,td{border:1px solid #B8C2CA;padding:3px 5px;vertical-align:top;}'
-    + '.vazio{color:#777;font-style:italic;}.resumo td{font-weight:bold;}.rodape{margin-top:16px;font-size:8pt;color:#777;}'
+    + '@page{size:A4;margin:14mm 12mm;}'
+    + 'body{font-family:Arial,Helvetica,sans-serif;font-size:9.5pt;color:#1F2D3D;margin:0;}'
+    + '.topo{width:100%;border-collapse:collapse;border-bottom:2.5px solid #2E3E50;margin-bottom:12px;}.topo td{padding:0 0 8px;vertical-align:middle;}'
+    + '.marca{width:42px;height:42px;background:#2E3E50;color:#fff;font-weight:bold;font-size:13pt;text-align:center;line-height:42px;}'
+    + '.titulo{font-size:17pt;font-weight:bold;letter-spacing:.3px;padding-left:12px !important;}.titulo div{font-size:9pt;font-weight:normal;color:#5B6B7A;margin-top:2px;}'
+    + '.num{text-align:right;font-size:20pt;font-weight:bold;color:#2E3E50;}.num div{font-size:7.5pt;letter-spacing:1px;color:#5B6B7A;}'
+    + '.faixa{width:100%;border-collapse:collapse;background:#F5F7F9;border:1px solid #E3E7EB;margin-bottom:14px;}'
+    + '.faixa td{padding:7px 10px;border-right:1px solid #E3E7EB;vertical-align:top;font-weight:bold;font-size:9pt;}'
+    + '.faixa span{display:block;font-size:6.8pt;font-weight:normal;color:#7A8896;letter-spacing:.6px;margin-bottom:3px;}'
+    + '.secao{background:#2E3E50;color:#fff;font-weight:bold;font-size:8.5pt;letter-spacing:.8px;padding:7px 10px;margin:14px 0 8px;text-transform:uppercase;page-break-after:avoid;}'
+    + '.grade{width:100%;border-collapse:collapse;margin-bottom:6px;}.grade tr{page-break-inside:avoid;}'
+    + '.grade th{background:#F5F7F9;color:#4A5866;text-align:left;font-size:7.8pt;letter-spacing:.5px;text-transform:uppercase;}'
+    + '.grade th,.grade td{border:1px solid #E3E7EB;padding:6px 8px;vertical-align:middle;}'
+    + '.grade.chave td:first-child{font-weight:bold;color:#4A5866;width:50%;}'
+    + '.c{text-align:center;}.d{text-align:right;}.vazio{text-align:center;color:#7A8896;}'
+    + '.obs{font-size:8pt;color:#5B6B7A;margin-top:2px;}'
+    + '.chip{display:inline-block;padding:2px 7px;border-radius:9px;font-size:6.8pt;font-weight:bold;letter-spacing:.3px;}'
+    + '.chip.verde{background:#E1F3EA;color:#1E6B52;}.chip.vermelho{background:#F8E5E3;color:#B3261E;}'
+    + '.caixa{background:#F5F7F9;border:1px solid #E3E7EB;padding:9px 11px;white-space:pre-wrap;}'
+    + '.quebra{page-break-before:always;}'
+    + '.assin{width:100%;border-collapse:collapse;margin-top:46px;}.assin td{width:50%;text-align:center;padding:0 22px;vertical-align:top;}'
+    + '.assin .linha{border-top:1px solid #555;padding-top:5px;font-weight:bold;}.assin .papel{font-size:8pt;color:#5B6B7A;}'
+    + '.rodape{margin-top:22px;border-top:1px solid #E3E7EB;padding-top:6px;text-align:center;font-size:7.5pt;color:#9AA6B2;}'
     + '</style></head><body>'
-    + '<h1>Relatório Diário de Obra</h1>'
-    + '<p class="sub"><b>Obra:</b> ' + e(obra) + ' &nbsp;·&nbsp; <b>Data:</b> ' + br(dataIso) + ' &nbsp;·&nbsp; <b>RDOs consolidados:</b> ' + lista.length + '</p>'
-    + '<h2>1. Identificação</h2>'
-    + tabela(['Local', 'Descrição do local', 'Responsável pelo local', 'Criador', 'Lançado em', 'Prazo'],
-      lista.map((r) => [r.local, r.descricao_local || '—', r.responsavel, r.criador, r.lancado_em || '—', r.atrasado ? 'Fora do prazo' : 'No prazo']))
-    + '<h2>2. Condições do tempo e operação</h2>'
-    + tabela(['Local', 'Manhã', 'Tarde'], lista.map((r) => [r.local, tempo(r.manha), tempo(r.tarde)]))
-    + '<h2>3. Efetivo</h2>'
-    + '<table class="resumo"><tr><td>Presentes: ' + presentes + '</td><td>Ausentes: ' + (listaPessoas.length - presentes) + '</td><td>Total: ' + listaPessoas.length + '</td></tr></table>'
-    + tabela(['Setor', 'Presentes', 'Ausentes'], Object.keys(porSetor).sort().map((s) => [s, porSetor[s].presentes, porSetor[s].ausentes]))
-    + tabela(['Colaborador', 'Setor', 'Empresa', 'Situação', 'Local'],
-      listaPessoas.map((p) => [p.nome, p.setor || '—', p.empresa || '—', p.presente ? 'Presente' : 'Ausente' + (p.motivo ? ' – ' + p.motivo : ''), p.locais.join(', ')]))
-    + '<h2>4. Equipamentos e veículos</h2>'
-    + tabela(['Código', 'Local', 'Situação', 'Motorista/Operador', 'Medição', 'Horas', 'Motivo / período'], equipamentos)
-    + '<h2>5. Atividades</h2>'
-    + tabela(['Local', 'Atividade', 'Descrição', 'Quantidade', 'Paralisada'], atividades)
-    + (Object.keys(soma).length ? '<p><b>Total por atividade</b></p>'
-      + tabela(['Atividade', 'Quantidade somada'], Object.keys(soma).sort().map((k) => { const [n, un] = k.split('|'); return [n, fmt(soma[k]) + (un ? ' ' + un : '')]; })) : '')
-    + '<h2>6. Eventos (SST, MA, Q)</h2>'
-    + tabela(['Tipo', 'Local', 'Descrição', 'Providências'], eventos)
-    + '<h2>7. Observações</h2>'
-    + tabela(['Local', 'Observações'], lista.filter((r) => r.observacoes).map((r) => [r.local, r.observacoes]))
-    + '<p class="rodape">Emitido em ' + Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm') + ' por ' + e(quem) + '.</p>'
+    // Cabeçalho
+    + '<table class="topo"><tr><td style="width:46px;"><div class="marca">GS</div></td>'
+    + '<td class="titulo">RELATÓRIO DIÁRIO DE OBRA<div>' + e(c.obra || 'Gestão GranSul') + '</div></td>'
+    + '<td class="num">' + e(c.numero) + '<div>RDO</div></td></tr></table>'
+    + '<table class="faixa"><tr>'
+    + '<td><span>CLIENTE</span>' + e(c.cliente || '—') + '</td>'
+    + '<td><span>OBRA</span>' + e(c.obra || '—') + '</td>'
+    + '<td><span>LOCAL / FRENTE</span>' + e(locais || '—') + '</td>'
+    + '<td style="border-right:0;"><span>DATA</span>' + br(dataIso) + '</td></tr></table>'
+    // Resumo geral
+    + secao('Resumo geral')
+    + tabela(['Descrição', 'Quantidade'], [
+      ['<b>EFETIVO</b>', String(presentes.length)], ['<b>AUSENTES</b>', String(ausentes.length)],
+      ['<b>ATIVIDADES</b>', String(atividades.length)], ['<b>ATIVIDADES PARALISADAS</b>', String(paralisadas)],
+      ['<b>EQUIPAMENTOS</b>', String(nEquip)], ['<b>EQUIPAMENTOS PARADOS</b>', String(parados)],
+      ['<b>EVENTOS SSMA</b>', String(eventos.length)], ['<b>PRECIPITAÇÃO (MM)</b>', fmt(chuva)],
+    ], ['', 'c'])
+    + secao('Condições climáticas')
+    + tabela(['Período', 'Operação', 'Condição', 'mm'], clima, ['', '', '', 'd'])
+    + secao('Lançamentos do dia')
+    + tabela(['Local', 'Responsável pelo local', 'Apontador', 'Lançado em', 'Prazo'],
+      lista.map((r) => [e(r.local), e(r.responsavel), e(r.criador), e(r.lancado_em || '—'), r.atrasado ? '<span class="chip vermelho">FORA DO PRAZO</span>' : '<span class="chip verde">NO PRAZO</span>']), [])
+    // Atividades, efetivo, equipamentos
+    + secao('Atividades do dia')
+    + tabela(['#', 'Descrição', 'Local', 'Qtd', 'Status'], atividades, ['c', '', '', 'd', 'c'])
+    + secao('Efetivo — total: ' + presentes.length)
+    + tabela(['Função', 'Empresa', 'Qtd'], linhasEfetivo, ['', '', 'd'])
+    + (ausentes.length ? '<div class="obs"><b>Ausentes:</b> ' + ausentes.map((n) => e(n + (pessoas[n].motivo ? ' (' + pessoas[n].motivo + ')' : ''))).join(', ') + '</div>' : '')
+    + secao('Máquinas e equipamentos')
+    + tabela(['Tipo', 'Descrição', 'Status', 'Horas', 'Qtd'], linhasEq, ['', '', '', 'd', 'd'])
+    + (eventos.length ? secao('Eventos SSMA') + tabela(['Tipo', 'Local', 'Descrição', 'Providências'], eventos, []) : '')
+    + secao('Observações do dia')
+    + '<div class="caixa">' + (lista.filter((r) => r.observacoes).map((r) => (lista.length > 1 ? '<b>' + e(r.local) + ':</b> ' : '') + e(r.observacoes)).join('<br>') || '—') + '</div>'
+    // Resumos do período
+    + '<div class="quebra"></div>'
+    + resumo('Resumo da semana — ' + br(c.semana.ini) + ' a ' + br(c.semana.fim) + ' (até ' + br(dataIso) + ')', c.semana)
+    + '<div class="quebra"></div>'
+    + resumo('Resumo do mês — ' + mesNome + ' (até ' + br(dataIso) + ')', c.mes)
+    // Assinaturas e rodapé
+    + '<table class="assin"><tr>'
+    + '<td><div class="linha">' + e(apontadores.join(' / ') || '—') + '</div><div class="papel">Apontador — Gestão GranSul</div></td>'
+    + '<td><div class="linha">Fiscalização / Cliente</div><div class="papel">' + e(c.cliente || '') + '</div></td></tr></table>'
+    + '<div class="rodape">RDO Nº ' + e(c.numero) + ' · ' + e(c.cliente || c.obra) + ' · Gerado pelo app Gestão GranSul em ' + emitido + ' por ' + e(c.quem) + '</div>'
     + '</body></html>';
 }
 
