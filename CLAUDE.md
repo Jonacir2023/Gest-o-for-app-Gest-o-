@@ -37,6 +37,12 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 - Veículo pesado: exige função "Motorista" e CNH e direção defensiva em dia.
 - Equipamento: exige função "Operador".
 
+## Regra de edição
+
+- Todo campo aberto para edição deve ser editável, sem exceção. Campo que vem de outro cadastro
+  (ex.: "Direção defensiva até" em Equipamentos, que é do Efetivo) é editável e, ao salvar,
+  grava de volta no cadastro de origem.
+
 ## Fluxo de trabalho
 
 - Antes de começar: `git fetch origin claude/gestao-base` e `git pull --no-rebase` se estiver atrás

@@ -759,12 +759,22 @@ function salvarCadastro(tabela, reg) {
     && (dados.ano_fabricacao < 2015 || dados.ano_fabricacao > 2050 || dados.ano_fabricacao % 1 !== 0)) {
     throw new Error('Ano deve estar entre 2015 e 2050.');
   }
+  // Direção defensiva editada na linha do veículo: vale para a conferência abaixo e é gravada no Efetivo
+  const novaDD = tabela === 'equipamentos' && dados.operador_id && dados.tipo !== 'Equipamento' && reg && reg._dd ? isoData_(reg._dd) : '';
+  if (novaDD && !/^\d{4}-\d{2}-\d{2}$/.test(novaDD)) throw new Error('Data de direção defensiva inválida.');
+  let condutor = null;
   // Motorista/operador fixo: do efetivo ativo; Leve e Pesado só motorista apto; Equipamento só operador
   if (tabela === 'equipamentos' && dados.operador_id) {
-    const p = lerAba_('colaboradores').find((x) => x.id === dados.operador_id && !x.inativo_em);
-    const erroCondutor = condutorInvalido_(p, classeExigida_(dados.tipo));
+    condutor = lerAba_('colaboradores').find((x) => x.id === dados.operador_id && !x.inativo_em);
+    const conferir = condutor && novaDD ? Object.assign({}, condutor, { direcao_defensiva_validade: novaDD }) : condutor;
+    const erroCondutor = condutorInvalido_(conferir, classeExigida_(dados.tipo));
     if (erroCondutor) throw new Error(erroCondutor);
   }
+  const gravarDD = () => {
+    if (condutor && novaDD && isoData_(condutor.direcao_defensiva_validade) !== novaDD) {
+      atualizarLinha_('colaboradores', condutor.id, { direcao_defensiva_validade: novaDD });
+    }
+  };
   // Equipamento de terceiro: locação não é controlada por nós
   if (tabela === 'equipamentos' && dados.origem === 'Terceiro') dados.locacao_mensal = '';
   // Efetivo sem empresa informada: usa a empresa cadastrada no setor
@@ -791,6 +801,7 @@ function salvarCadastro(tabela, reg) {
       const atual = linhas.find((x) => x.id === reg.id);
       if (!atual) throw new Error('Registro não encontrado.');
       atualizarLinha_(tabela, reg.id, dados);
+      gravarDD();
       // Renomear função ou setor atualiza os colaboradores que usam o nome antigo
       if (cfg.renomeia && dados.nome && String(atual.nome) !== String(dados.nome)) {
         const pares = Array.isArray(cfg.renomeia[0]) ? cfg.renomeia : [cfg.renomeia];
@@ -801,6 +812,7 @@ function salvarCadastro(tabela, reg) {
     const id = Utilities.getUuid();
     if (tabela === 'locais' && !dados.projeto_id) dados.projeto_id = (lerAba_('projetos')[0] || {}).id || '';
     anexarLinhas_(tabela, [Object.assign({ id: id, criado_em: new Date().toISOString() }, dados)]);
+    gravarDD();
     return { id: id };
   } finally {
     lock.releaseLock();

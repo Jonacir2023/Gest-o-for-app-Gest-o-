@@ -1774,6 +1774,19 @@
     if (!d) return '—';
     return /^\d{4}-\d{2}-\d{2}/.test(d) ? dataBR(d.slice(0, 10)) : d;
   }
+  /** Data ISO (aaaa-mm-dd) a partir de 'aaaa-mm-dd…' ou 'dd/mm/aaaa'. */
+  function isoDeTexto(d) {
+    const t = String(d || '').trim();
+    const br = t.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+    return br ? `${br[3]}-${br[2]}-${br[1]}` : t.slice(0, 10);
+  }
+  /** Direção defensiva editável na edição do veículo: grava no Efetivo do motorista ao salvar. */
+  function controleDD(x) {
+    if (x.tipo === 'Equipamento') return '<span class="ajuda">Não se aplica</span>';
+    const c = (CADD.colaboradores || []).find((p) => p.id === x.operador_id);
+    if (!c) return '<input type="date" data-dd="1" disabled title="Escolha o motorista">';
+    return `<input type="date" data-dd="1" value="${esc(isoDeTexto(c.direcao_defensiva_validade))}" title="Ao salvar, atualiza o cadastro de ${esc(c.nome)} no Efetivo">`;
+  }
   function controleCatalogo(f, x) {
     if (f.catalogo === 'condutor') {
       const v = String(x[f.c] ?? '');
@@ -1795,7 +1808,7 @@
   function linhaCadForm(cfg, x) {
     const celulas = cfg.campos.map((f) => {
       const v = x[f.c] === undefined || x[f.c] === null ? '' : x[f.c];
-      if (f.derivado) return `<td data-derivado="1" class="ajuda">${esc(textoDD(x))}</td>`;
+      if (f.derivado) return `<td data-derivado="1">${controleDD(x)}</td>`;
       if (f.catalogo) return `<td data-cat="${f.c}">${controleCatalogo(f, x)}</td>`;
       if (f.tipo === 'bool') return `<td style="text-align:center;"><input type="checkbox" data-c="${f.c}" ${ehVerdade(v) ? 'checked' : ''}></td>`;
       if (f.lista) {
@@ -1863,6 +1876,8 @@
     const cfg = CAD[CAD_ATUAL];
     const reg = { id: tr.dataset.id || '' };
     tr.querySelectorAll('[data-c]').forEach((el) => { reg[el.dataset.c] = el.type === 'checkbox' ? el.checked : el.value; });
+    const dd = tr.querySelector('[data-dd]');
+    if (dd && !dd.disabled && dd.value) reg._dd = dd.value;
     const falta = cfg.campos.filter((f) => f.req && !String(reg[f.c] ?? '').trim()).map((f) => f.r);
     if (falta.length) { $('cadMsg').textContent = 'Preencha: ' + falta.join(', ') + '.'; return; }
     $('cadMsg').textContent = '';
@@ -1905,10 +1920,10 @@
       });
     }
     const der = tr.querySelector('[data-derivado]');
-    if (der) {
+    if (der && (sel.dataset.c === 'tipo' || sel.dataset.c === 'operador_id')) {
       const x2 = {};
       tr.querySelectorAll('[data-c]').forEach((el) => { x2[el.dataset.c] = el.value; });
-      der.textContent = textoDD(x2);
+      der.innerHTML = controleDD(x2);
     }
     CAD[CAD_ATUAL].campos.filter((f) => f.ativoSe && f.ativoSe.campo === sel.dataset.c).forEach((f) => {
       const alvo = tr.querySelector(`[data-c="${f.c}"]`);
