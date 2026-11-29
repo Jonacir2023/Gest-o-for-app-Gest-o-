@@ -167,6 +167,9 @@ function detalheRdo(id) {
     eventos: lerAba_('rdo_eventos').filter((v) => v.rdo_id === id).map((v) => ({
       tipo: String(v.tipo || ''), desc: String(v.descricao || ''), prov: String(v.providencias || ''),
     })),
+    observacoesLista: (() => { garantirAba_('rdo_observacoes'); return lerAba_('rdo_observacoes').filter((o) => o.rdo_id === id).map((o) => ({
+      assunto: String(o.assunto || ''), descricao: String(o.descricao || ''),
+    })); })(),
     fotos: lerAba_('rdo_fotos').filter((f) => f.rdo_id === id).map((f) => ({
       id: String(f.id), caminho: String(f.caminho || ''), legenda: String(f.legenda || ''), removida: !!f.removida_em,
     })),
@@ -284,6 +287,10 @@ function salvarRdo(p) {
     anexarLinhas_('rdo_eventos', (p.eventos || []).map((v) => ({
       id: Utilities.getUuid(), rdo_id: idRdo, tipo: v.tipo, descricao: v.descricao, providencias: v.providencias || '', criado_em: agora.toISOString(),
     })));
+    garantirAba_('rdo_observacoes');
+    anexarLinhas_('rdo_observacoes', (p.observacoes_lista || []).map((o) => ({
+      id: Utilities.getUuid(), rdo_id: idRdo, assunto: o.assunto, descricao: o.descricao, criado_em: agora.toISOString(),
+    })));
     anexarLinhas_('rdo_fotos', fotosMantidas.map((f) => ({
       id: Utilities.getUuid(), rdo_id: idRdo, caminho: f.caminho, legenda: f.legenda || '', criado_em: f.criado_em || agora.toISOString(),
     })).concat(arquivosNovos.map((a) => ({
@@ -331,6 +338,10 @@ function validarRdo_(p) {
   for (const v of (p.eventos || [])) {
     if (['SST', 'MA', 'Q'].indexOf(v.tipo) === -1) return 'Evento com tipo inválido.';
     if (!String(v.descricao || '').trim()) return 'Descreva cada evento.';
+  }
+  for (const o of (p.observacoes_lista || [])) {
+    if (['acertos_acordos', 'detalhes_lembrar', 'kpi', 'outro'].indexOf(o.assunto) === -1) return 'Observação com assunto inválido.';
+    if (!String(o.descricao || '').trim()) return 'Descreva cada observação.';
   }
   return null;
 }
@@ -519,6 +530,10 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
   lista.forEach((r) => r.eventos.forEach((v) => eventos.push([e(v.tipo), e(r.local), e(v.desc), e(v.prov || '—')])));
   const chuva = lista.reduce((t, r) => t + (num(r.manha.mm) || 0) + (num(r.tarde.mm) || 0), 0);
 
+  const ASSUNTO_OBS = { acertos_acordos: 'Acerto/acordo', detalhes_lembrar: 'Detalhe a lembrar', kpi: 'KPI adquirido', outro: 'Outro' };
+  const observacoes = [];
+  lista.forEach((r) => (r.observacoesLista || []).forEach((o) => observacoes.push([e(ASSUNTO_OBS[o.assunto] || 'Outro'), e(r.local), e(o.descricao)])));
+
   // Condições climáticas: um par manhã/tarde por local
   const clima = [];
   lista.forEach((r) => [['Manhã', r.manha], ['Tarde', r.tarde]].forEach(([per, t]) => clima.push([
@@ -600,7 +615,9 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + tabela(['Tipo', 'Descrição', 'Status', 'Horas', 'Qtd'], linhasEq, ['', '', '', 'd', 'd'])
     + (eventos.length ? secao('Eventos SSMA') + tabela(['Tipo', 'Local', 'Descrição', 'Providências'], eventos, []) : '')
     + secao('Observações do dia')
-    + '<div class="caixa">' + (lista.filter((r) => r.observacoes).map((r) => (lista.length > 1 ? '<b>' + e(r.local) + ':</b> ' : '') + e(r.observacoes)).join('<br>') || '—') + '</div>'
+    + (observacoes.length ? tabela(['Assunto', 'Local', 'Descrição'], observacoes, []) : '')
+    + (lista.some((r) => r.observacoes) ? '<div class="caixa">' + lista.filter((r) => r.observacoes).map((r) => (lista.length > 1 ? '<b>' + e(r.local) + ':</b> ' : '') + e(r.observacoes)).join('<br>') + '</div>' : '')
+    + (!observacoes.length && !lista.some((r) => r.observacoes) ? '<div class="caixa">—</div>' : '')
     // Registro fotográfico (2 por linha)
     + (fotos.length ? '<div class="quebra"></div>' + secao('Registro fotográfico — ' + fotos.length)
       + '<table class="fotos">' + fotos.reduce((linhas, f, i) => { if (i % 2 === 0) linhas.push([]); linhas[linhas.length - 1].push(f); return linhas; }, [])
@@ -1123,7 +1140,7 @@ function garantirAba_(nome) {
 /** Apaga RDOs e todas as linhas ligadas a eles. */
 function apagarRdos_(ids, substitutoOuMotivo) {
   marcarOnde_('rdo', 'id', ids, 'substituido_por', substitutoOuMotivo || 'excluido');
-  ['rdo', 'rdo_efetivo', 'rdo_equipamentos', 'rdo_atividades', 'rdo_eventos', 'rdo_fotos', 'rdo_paralisacoes']
+  ['rdo', 'rdo_efetivo', 'rdo_equipamentos', 'rdo_atividades', 'rdo_eventos', 'rdo_observacoes', 'rdo_fotos', 'rdo_paralisacoes']
     .forEach((aba) => excluirLinhasOnde_(aba, aba === 'rdo' ? 'id' : 'rdo_id', ids));
 }
 

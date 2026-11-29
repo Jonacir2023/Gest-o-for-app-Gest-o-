@@ -463,10 +463,19 @@
 
       <!-- 7. Observações e fotos -->
       <div class="cartao">
-        <div class="cartao-cab"><span class="num">7</span><h2>Observações e registro fotográfico</h2></div>
+        <div class="cartao-cab"><span class="num">7</span><h2>Observações e registro fotográfico</h2>
+          <div class="espaco"></div>
+          <button class="btn pequeno" id="btnAddObs">Observação</button></div>
+        <div class="cartao-corpo" style="padding:0;">
+          <div class="scroll-x" style="border:0;border-radius:0;">
+            <table class="grade-dados">
+              <thead><tr><th style="width:22%">Assunto</th><th>Descrição</th><th></th></tr></thead>
+              <tbody id="tbObs"></tbody>
+            </table>
+          </div>
+          <div class="cartao-corpo" id="semObs" style="color:var(--muted);">Nenhuma observação registrada no dia.</div>
+        </div>
         <div class="cartao-corpo grade">
-          <div class="span2"><label for="fObs">Observações do dia</label>
-            <textarea id="fObs" placeholder="Registre fatos relevantes do dia, sem repetir o que já está nas seções acima."></textarea></div>
           <div class="span2"><label for="fFotos">Fotos (até 10 por RDO)</label>
             <input type="file" id="fFotos" accept="image/*" multiple>
             <div class="ajuda" id="ajudaFotos">As fotos são reduzidas no aparelho antes do envio e ficam no Drive por 15 dias. O Relatório do dia em PDF guarda uma cópia.</div>
@@ -686,6 +695,7 @@
   const AUSENCIAS = ['Falta', 'Atestado', 'Folga', 'Baixada', 'Férias'];
   const MANUT = ['Preventiva', 'Lavação', 'Outra manutenção programada'];
   const TIPOS_EVENTO = ['SST', 'MA', 'Q'];
+  const ASSUNTOS_OBS = [['acertos_acordos', 'Acerto/acordo'], ['detalhes_lembrar', 'Detalhe a lembrar'], ['kpi', 'KPI adquirido'], ['outro', 'Outro']];
   let BASE = null;
   let OBRAS = [], LOCAIS = [], RESPONSAVEIS = [], CRIADORES = [], COLABORADORES = [], EQUIPAMENTOS = [], OPERADORES = [], OPERADORES_BASE = [];
   let MOTIVOS_DIA = [], MOTIVOS_EQ = [], MOTIVOS_ATIV = [], UNIDADES = [], ATIVIDADES_PADRAO = [];
@@ -984,6 +994,20 @@
   }
   function atualizaSemEvento() { $('semEvento').hidden = $('tbEv').children.length > 0; }
 
+  function linhaObservacao(v = {}) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><select class="obs-assunto"></select></td>
+      <td><input type="text" class="obs-desc"></td>
+      <td class="acoes"><button class="btn-link perigo">Remover</button></td>`;
+    opcoes(tr.querySelector('.obs-assunto'), ASSUNTOS_OBS, { valor: v.assunto || '' });
+    tr.querySelector('.obs-desc').value = v.descricao || '';
+    tr.querySelector('.btn-link').addEventListener('click', () => { tr.remove(); atualizaSemObs(); });
+    atualizaSemObs();
+    return tr;
+  }
+  function atualizaSemObs() { $('semObs').hidden = $('tbObs').children.length > 0; }
+
   /* ====================== CONDIÇÕES DO TEMPO ====================== */
   function resumoChuva(p) {
     const mm = $(p + 'Mm').value;
@@ -1159,7 +1183,7 @@
     montaEquipamentos({});
     $('tbAt').innerHTML = ''; $('tbAt').appendChild(linhaAtividade());
     $('tbEv').innerHTML = ''; atualizaSemEvento();
-    $('fObs').value = '';
+    $('tbObs').innerHTML = ''; atualizaSemObs();
     FOTOS_NOVAS = []; FOTOS_EXISTENTES = []; $('fFotos').value = ''; renderFotos();
     $('listaFotos').innerHTML = '';
     $('chipStatus').className = 'chip rascunho'; $('chipStatus').textContent = 'Rascunho';
@@ -1212,7 +1236,9 @@
     $('tbEv').innerHTML = '';
     d.eventos.forEach((v) => $('tbEv').appendChild(linhaEvento(v)));
     atualizaSemEvento();
-    $('fObs').value = d.observacoes;
+    $('tbObs').innerHTML = '';
+    (d.observacoesLista || []).forEach((o) => $('tbObs').appendChild(linhaObservacao(o)));
+    atualizaSemObs();
     FOTOS_EXISTENTES = (d.fotos || []).filter((f) => !f.removida).map((f) => ({ id: f.id, legenda: f.legenda }));
     renderFotos();
     $('chipStatus').className = 'chip enviado';
@@ -1308,6 +1334,7 @@
   });
   $('btnAddAt').addEventListener('click', () => $('tbAt').appendChild(linhaAtividade()));
   $('btnAddEv').addEventListener('click', () => { $('tbEv').appendChild(linhaEvento()); });
+  $('btnAddObs').addEventListener('click', () => { $('tbObs').appendChild(linhaObservacao()); });
   /* Fotos: reduzidas no aparelho (até 1280 px, JPEG) antes do envio */
   const FOTOS_MAX = 10;
   let FOTOS_NOVAS = [];      // { nome, base64, previa }
@@ -1412,6 +1439,9 @@
     const eventos = [...$('tbEv').querySelectorAll('tr')].map((tr) => ({
       tipo: tr.querySelector('.ev-tipo').value, descricao: tr.querySelector('.ev-desc').value, providencias: tr.querySelector('.ev-prov').value,
     }));
+    const observacoesLista = [...$('tbObs').querySelectorAll('tr')].map((tr) => ({
+      assunto: tr.querySelector('.obs-assunto').value, descricao: tr.querySelector('.obs-desc').value,
+    }));
     return {
       obra_id: nomeParaId(BASE.obras, $('fObra').value),
       data: $('fData').value,
@@ -1422,7 +1452,7 @@
       manha: tempo('cManha'),
       tarde: tempo('cTarde'),
       efetivo: efetivo, equipamentos: equipamentos, atividades: atividades, eventos: eventos,
-      observacoes: $('fObs').value,
+      observacoes_lista: observacoesLista,
       fotos: FOTOS_NOVAS.map((f) => ({ nome: f.nome, base64: f.base64 })),
       fotos_mantidas: FOTOS_EXISTENTES.map((f) => f.id),
       rdo_id_anterior: RDO_EDITANDO,
