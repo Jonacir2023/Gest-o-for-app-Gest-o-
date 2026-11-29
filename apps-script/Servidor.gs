@@ -361,8 +361,16 @@ function relatorioDiaPdf(dataIso) {
     obra: String(projeto.nome || ''), cliente: String(projeto.cliente || ''), quem: u.nome, numero: numeroRdo_(dataIso),
     semana: resumoPeriodo_(semana, dataIso, somaDias_(semana, 6)),
     mes: resumoPeriodo_(mes, dataIso, ultimoDiaMes_(dataIso)),
+    total: resumoPeriodo_('1900-01-01', dataIso, dataIso),
+    checkin: lerAba_('checkin_itens').filter((x) => x.status === 'a_fazer' || x.status === 'fazendo')
+      .map((x) => ({ assunto: String(x.assunto || ''), descricao: String(x.descricao || ''), responsavel: String(x.responsavel || ''),
+        area: String(x.area || ''), prioridade: String(x.prioridade || ''), prazo: isoData_(x.prazo_atual), status: String(x.status),
+        atencao: ativo_(x.atencao_especial) }))
+      .sort((a, b) => (a.status === b.status ? 0 : a.status === 'fazendo' ? -1 : 1) || String(a.prazo || '9').localeCompare(String(b.prazo || '9'))),
+    fotos: lista.reduce((t, r) => t.concat((r.fotos || []).filter((f) => !f.removida)
+      .map((f) => ({ local: r.local, legenda: f.legenda, base64: fotoBase64_(f.caminho) }))), []).filter((f) => f.base64),
   });
-  const nome = 'RDO ' + dataIso + '.pdf';
+  const nome = nomeRdo_(dataIso) + '.pdf';
   const blob = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nome);
   const pasta = pastaRelatorios_();
   const antigos = pasta.getFilesByName(nome);
@@ -442,7 +450,8 @@ function resumoPeriodo_(ini, ate, fimPeriodo) {
   });
   const servicos = Object.keys(soma).map((k) => { const [nome, un] = k.split('|'); return { nome: nome, un: un, total: soma[k] }; })
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  return { ini: ini, ate: ate, fim: fimPeriodo, dias: nDias, media: nDias ? Math.round(pessoasDia / nDias) : 0, servicos: servicos };
+  const primeiro = Object.keys(dias).sort()[0] || ate;
+  return { ini: ini, ate: ate, fim: fimPeriodo, primeiro: primeiro, dias: nDias, media: nDias ? Math.round(pessoasDia / nDias) : 0, servicos: servicos };
 }
 
 /** Relatório Diário de Obra (PDF A4): todos os RDOs da data num único documento. */
@@ -527,6 +536,9 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
   const locais = uniq(lista.map((r) => r.local)).join(', ');
   const apontadores = uniq(lista.map((r) => r.criador));
   const emitido = Utilities.formatDate(new Date(), FUSO, 'dd/MM/yyyy HH:mm');
+  const fotos = (c.fotos || []).map((f, i) => Object.assign({ n: i + 1 }, f));
+  const checkin = c.checkin || [];
+  const PRIOR = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 
   return '<html><head><meta charset="utf-8"><style>'
     + '@page{size:A4;margin:14mm 12mm;}'
@@ -547,6 +559,9 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + '.obs{font-size:8pt;color:#5B6B7A;margin-top:2px;}'
     + '.chip{display:inline-block;padding:2px 7px;border-radius:9px;font-size:6.8pt;font-weight:bold;letter-spacing:.3px;}'
     + '.chip.verde{background:#E1F3EA;color:#1E6B52;}.chip.vermelho{background:#F8E5E3;color:#B3261E;}'
+    + '.chip.amarelo{background:#FFF4D6;color:#7A5200;}.chip.cinza{background:#EEF1F4;color:#4A5866;}.atraso{color:#B3261E;font-weight:bold;}'
+    + '.fotos{width:100%;border-collapse:separate;border-spacing:8px;}.fotos td{width:50%;vertical-align:top;page-break-inside:avoid;}'
+    + '.fotos img{width:100%;max-height:330px;object-fit:cover;border:1px solid #E3E7EB;}.legenda{font-size:8pt;color:#4A5866;margin-top:3px;}'
     + '.caixa{background:#F5F7F9;border:1px solid #E3E7EB;padding:9px 11px;white-space:pre-wrap;}'
     + '.quebra{page-break-before:always;}'
     + '.assin{width:100%;border-collapse:collapse;margin-top:46px;}.assin td{width:50%;text-align:center;padding:0 22px;vertical-align:top;}'
@@ -586,11 +601,26 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + (eventos.length ? secao('Eventos SSMA') + tabela(['Tipo', 'Local', 'Descrição', 'Providências'], eventos, []) : '')
     + secao('Observações do dia')
     + '<div class="caixa">' + (lista.filter((r) => r.observacoes).map((r) => (lista.length > 1 ? '<b>' + e(r.local) + ':</b> ' : '') + e(r.observacoes)).join('<br>') || '—') + '</div>'
+    // Registro fotográfico (2 por linha)
+    + (fotos.length ? '<div class="quebra"></div>' + secao('Registro fotográfico — ' + fotos.length)
+      + '<table class="fotos">' + fotos.reduce((linhas, f, i) => { if (i % 2 === 0) linhas.push([]); linhas[linhas.length - 1].push(f); return linhas; }, [])
+        .map((par) => '<tr>' + par.map((f) => '<td><img src="data:image/jpeg;base64,' + f.base64 + '"><div class="legenda">Foto ' + f.n
+          + (lista.length > 1 ? ' · ' + e(f.local) : '') + '</div></td>').join('') + (par.length === 1 ? '<td></td>' : '') + '</tr>').join('') + '</table>' : '')
     // Resumos do período
     + '<div class="quebra"></div>'
     + resumo('Resumo da semana — ' + br(c.semana.ini) + ' a ' + br(c.semana.fim) + ' (até ' + br(dataIso) + ')', c.semana)
     + '<div class="quebra"></div>'
     + resumo('Resumo do mês — ' + mesNome + ' (até ' + br(dataIso) + ')', c.mes)
+    + '<div class="quebra"></div>'
+    + resumo('Resumo total da obra — ' + br(c.total.primeiro) + ' a ' + br(dataIso), c.total)
+    // Check-in: itens em andamento
+    + '<div class="quebra"></div>'
+    + secao('Check-in — a fazer e fazendo: ' + checkin.length)
+    + tabela(['Assunto', 'Responsável', 'Área', 'Prioridade', 'Prazo', 'Status'], checkin.map((x) => [
+      (x.atencao ? '<b>★</b> ' : '') + '<b>' + e(x.assunto) + '</b>' + (x.descricao ? '<div class="obs">' + e(x.descricao) + '</div>' : ''),
+      e(x.responsavel || '—'), e(x.area || '—'), e(PRIOR[x.prioridade] || x.prioridade || '—'),
+      x.prazo ? (x.prazo < dataIso ? '<span class="atraso">' + br(x.prazo) + '</span>' : br(x.prazo)) : '—',
+      x.status === 'fazendo' ? '<span class="chip amarelo">FAZENDO</span>' : '<span class="chip cinza">A FAZER</span>']), [], 'Nenhum item a fazer ou fazendo')
     // Assinaturas e rodapé
     + '<table class="assin"><tr>'
     + '<td><div class="linha">' + e(apontadores.join(' / ') || '—') + '</div><div class="papel">Apontador — Gestão GranSul</div></td>'
