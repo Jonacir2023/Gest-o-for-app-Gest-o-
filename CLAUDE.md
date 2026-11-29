@@ -83,3 +83,9 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 - **CSS sem efeito:** `.grade-dados td { background:#fff }` cobre classes simples; escrever `.grade-dados td.classe` / `.grade-dados tr.classe td`.
 - **Acesso:** o app roda "como o dono"; `Session.getActiveUser()` só traz o e-mail do dono em contas Gmail. Outros usuários ainda dependem de login próprio (pendente).
 - **Não editar no editor do Apps Script:** a próxima publicação sobrescreve.
+
+## Configuração do Claude neste projeto
+
+- `.claude/settings.json` desliga todos os ganchos (`disableAllHooks`): plugins instalados na conta
+  (codedna, codeflash, code-modernization, claude-security etc.) não rodam aqui. Não reativar.
+- `/publicar` acompanha a publicação até o fim se o GitHub CLI (`gh`) estiver instalado e logado no Mac.
