@@ -24,11 +24,21 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
   GitHub ou do Supabase de outros projetos. Usar somente os deste
   repositório.
 
+## A planilha nunca perde linha — regra do usuário (29/11/2026)
+
+- Nenhuma linha da planilha é apagada, por nenhum caminho. A planilha é a base de consulta
+  do robô Claude que vai ficar na página inicial.
+- "Excluir" = preencher `excluido_em` (coluna criada na hora se a aba não tiver), via
+  `excluirLinha_` / `excluirLinhasOnde_` / `marcarOnde_`. `lerAba_` não devolve linhas marcadas.
+- Nunca usar `deleteRow`, `clearContent` em dados ou reescrever blocos da aba.
+- Para o robô: linha com `excluido_em` ou `substituido_por` preenchido é histórico, não dado vigente.
+
 ## Regra do RDO
 
-- Um RDO por combinação de (data + responsável + criador).
-- Ao reenviar um RDO com a mesma combinação, a versão mais antiga é apagada
-  automaticamente — não acumula duplicado.
+- Um RDO por combinação de (local + data + responsável + criador).
+- Ao reenviar um RDO com a mesma combinação, o mais antigo sai das telas: fica na planilha com
+  `substituido_por` = id do novo e `excluido_em`; os filhos (efetivo, equipamentos, atividades,
+  eventos, fotos) recebem `excluido_em`. A lixeira do RDO faz o mesmo com `substituido_por` = `excluido`.
 
 ## Regras de motorista/operador
 
@@ -66,12 +76,12 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 
 **Servidor.gs, por módulo**
 - Acesso e sessão: `doGet`, `usuarioAtual_`, `exigirUsuario_` (aba `usuarios`: email, nome, perfil, ativo), `dadosSessao`, `carregarBase`.
-- RDO: `listarRdos`, `detalheRdo`, `salvarRdo` (apaga o anterior de mesma data+responsável+criador via `apagarRdos_`), `validarRdo_`, `excluirRdo`, trava `dentroJanelaTrava_`.
+- RDO: `listarRdos`, `detalheRdo`, `salvarRdo` (marca o anterior de mesmo local+data+responsável+criador como substituído via `apagarRdos_`), `validarRdo_`, `excluirRdo` (marca), trava `dentroJanelaTrava_`.
 - Relatório do dia: `relatorioDiaPdf` → `montarHtmlRelatorio_` (layout do modelo RDO: resumo geral, clima, lançamentos, atividades, efetivo por função/empresa, equipamentos, eventos, observações, resumo da semana e do mês via `resumoPeriodo_`, assinaturas) → PDF no Drive (`pastaRelatorios_`; exige `ativarBackup` ou `autorizarDrive` uma vez). Nº do RDO: `numeroRdo_` (26/11/2026 = 01, igual ao `numeroRdo` do Index.html).
 - Check-in: `listarCheckin`, `salvarCheckin`. Pauta: `listarLideresPauta`, `entrarPauta`, `listarPauta`, `salvarPautaItem`, `espelharNoCheckin_`.
 - Cadastros genéricos: config `CADASTROS` (obrig, unico, baixa, usos, renomeia) + `carregarCadastros`, `salvarCadastro`, `excluirCadastro`, `CAMPOS_NUMERICOS`, `ROTULOS`.
 - Motorista/operador: `classeFuncao_`, `classeExigida_`, `motoristaApto_`, `condutorInvalido_`, `situacaoVencimento_`.
-- Planilha (use SEMPRE estas): `lerAba_`, `anexarLinhas_`, `atualizarLinha_`, `atualizarCelula_`, `excluirLinha_`, `excluirLinhasOnde_`, `ultimaLinha_`, `linhaDoId_`, `garantirAba_`, `cabecalho_`.
+- Planilha (use SEMPRE estas): `lerAba_`, `anexarLinhas_`, `atualizarLinha_`, `atualizarCelula_`, `excluirLinha_` / `excluirLinhasOnde_` (marcam `excluido_em`, não apagam), `marcarOnde_`, `colunaGarantida_`, `ultimaLinha_`, `linhaDoId_`, `garantirAba_`, `cabecalho_`.
   - `lerAba_` lê cada aba uma vez por chamada ao servidor e devolve cópias. **Toda gravação feita fora dessas funções precisa chamar `esquecerAbas_()`**, senão uma leitura seguinte na mesma chamada vê o dado antigo.
 - Datas: `isoData_` (→ 'aaaa-mm-dd'), `textoData_` (→ 'dd/mm/aaaa hh:mm'), `semDatas_` (limpa um registro), fuso `FUSO`.
 

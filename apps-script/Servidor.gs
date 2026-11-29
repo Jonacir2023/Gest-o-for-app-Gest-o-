@@ -206,15 +206,16 @@ function salvarRdo(p) {
     }
     const local = lerAba_('locais').find((l) => l.id === p.local_id);
 
-    // Um RDO por local + data + responsável pelo local + criador: o mais antigo é apagado.
-    // O RDO aberto para edição também é apagado (mesmo com data ou pessoas trocadas).
+    // Um RDO por local + data + responsável pelo local + criador: o mais antigo sai das telas.
+    // O RDO aberto para edição também sai (mesmo com data ou pessoas trocadas).
+    // Nada é apagado da planilha: o antigo fica marcado como substituído pelo novo (histórico).
     const apagar = new Set();
     if (p.rdo_id_anterior) apagar.add(String(p.rdo_id_anterior));
     lerAba_('rdo').forEach((r) => {
       if (String(r.local_id) === String(p.local_id) && isoData_(r.data) === p.data
         && String(r.encarregado) === String(p.responsavel) && String(r.apontador) === String(p.criador)) apagar.add(String(r.id));
     });
-    if (apagar.size) apagarRdos_(apagar);
+    if (apagar.size) apagarRdos_(apagar, idRdo);
 
     anexarLinhas_('rdo', [{
       id: idRdo,
@@ -965,11 +966,11 @@ function excluirCadastro(tabela, id) {
       throw new Error('Não é possível excluir: está em uso em ' + ({ rdo: 'RDO', rdo_atividades: 'atividades do RDO', rdo_equipamentos: 'equipamentos do RDO', atividades_padrao: 'atividades padrão', equipamento_confirmacoes: 'confirmação de equipamentos', colaboradores: 'efetivo', categorias_efetivo: 'setores', equipamentos: 'equipamentos e veículos' }[u[0]] || u[0]) + '.');
     }
   });
-  excluirLinha_(tabela, id);
+  excluirLinha_(tabela, id); // marca excluido_em; a linha fica na planilha
   return { excluido: true };
 }
 
-/** Lixeira do RDO: exclui o RDO e tudo que depende dele (efetivo, equipamentos, atividades, eventos, fotos). */
+/** Lixeira do RDO: tira o RDO e tudo que depende dele das telas. Fica na planilha, marcado como excluído. */
 function excluirRdo(id) {
   exigirUsuario_(PERFIS_GERENCIA);
   const reg = lerAba_('rdo').find((x) => x.id === id);
@@ -977,7 +978,7 @@ function excluirRdo(id) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    apagarRdos_(new Set([String(id)]));
+    apagarRdos_(new Set([String(id)]), 'excluido');
     return { excluido: true };
   } finally {
     lock.releaseLock();
@@ -1070,27 +1071,54 @@ function garantirAba_(nome) {
 }
 
 /** Apaga RDOs e todas as linhas ligadas a eles. */
-function apagarRdos_(ids) {
-  ['rdo_efetivo', 'rdo_equipamentos', 'rdo_atividades', 'rdo_eventos', 'rdo_fotos', 'rdo_paralisacoes']
-    .forEach((aba) => excluirLinhasOnde_(aba, 'rdo_id', ids));
-  excluirLinhasOnde_('rdo', 'id', ids);
+function apagarRdos_(ids, substitutoOuMotivo) {
+  marcarOnde_('rdo', 'id', ids, 'substituido_por', substitutoOuMotivo || 'excluido');
+  ['rdo', 'rdo_efetivo', 'rdo_equipamentos', 'rdo_atividades', 'rdo_eventos', 'rdo_fotos', 'rdo_paralisacoes']
+    .forEach((aba) => excluirLinhasOnde_(aba, aba === 'rdo' ? 'id' : 'rdo_id', ids));
 }
 
-/** Remove as linhas cuja coluna está em ids (reescreve o bloco de dados de uma vez). */
-function excluirLinhasOnde_(nome, coluna, ids) {
+/**
+ * NADA é apagado da planilha (ela é a base de consulta do robô). "Excluir" = preencher a coluna
+ * excluido_em (criada na hora, se a aba ainda não tiver). lerAba_ não devolve linhas marcadas.
+ */
+const COLUNA_EXCLUIDO = 'excluido_em';
+
+/** Índice (0-based) da coluna; cria no fim do cabeçalho se não existir. */
+function colunaGarantida_(aba, nome) {
+  const n = Math.max(aba.getLastColumn(), 1);
+  const cab = aba.getRange(1, 1, 1, n).getValues()[0].map(String);
+  let ci = cab.indexOf(nome);
+  if (ci >= 0) return ci;
+  ci = cab.length;
+  while (ci > 0 && cab[ci - 1] === '') ci--;
+  aba.getRange(1, ci + 1).setValue(nome);
+  return ci;
+}
+
+/** Preenche coluna = valor nas linhas cuja coluna de busca está em ids, sem sobrescrever o que já tem valor. */
+function marcarOnde_(nome, colunaBusca, ids, coluna, valor) {
   const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
   if (!aba) return 0;
-  const v = aba.getDataRange().getValues();
-  if (v.length < 2) return 0;
-  const ci = v[0].map(String).indexOf(coluna);
-  if (ci < 0) return 0;
-  const manter = v.slice(1).filter((r) => r[0] !== '' && r[0] !== null && !ids.has(String(r[ci])));
-  const linhasComDados = v.slice(1).filter((r) => r[0] !== '' && r[0] !== null).length;
-  if (manter.length === linhasComDados) return 0;
-  aba.getRange(2, 1, v.length - 1, v[0].length).clearContent();
-  if (manter.length) aba.getRange(2, 1, manter.length, v[0].length).setValues(manter);
+  const ultima = ultimaLinha_(aba);
+  if (ultima < 2) return 0;
+  const cb = aba.getRange(1, 1, 1, aba.getLastColumn()).getValues()[0].map(String).indexOf(colunaBusca);
+  if (cb < 0) return 0;
+  const cm = colunaGarantida_(aba, coluna);
+  const chaves = aba.getRange(2, cb + 1, ultima - 1, 1).getValues();
+  const faixa = aba.getRange(2, cm + 1, ultima - 1, 1);
+  const vals = faixa.getValues();
+  let n = 0;
+  chaves.forEach((r, i) => {
+    if (ids.has(String(r[0])) && (vals[i][0] === '' || vals[i][0] === null)) { vals[i][0] = valor; n++; }
+  });
+  if (n) faixa.setValues(vals);
   esquecerAbas_();
-  return linhasComDados - manter.length;
+  return n;
+}
+
+/** "Exclui" (marca excluido_em) as linhas cuja coluna está em ids. Nenhuma linha sai da planilha. */
+function excluirLinhasOnde_(nome, coluna, ids) {
+  return marcarOnde_(nome, coluna, ids, COLUNA_EXCLUIDO, new Date().toISOString());
 }
 
 function semDatas_(o) {
@@ -1129,7 +1157,8 @@ function lerAba_(nome) {
     const v = aba.getDataRange().getValues();
     const cab = v.length ? v[0].map(String) : [];
     // A primeira coluna é sempre a chave do registro; célula só com FALSE (caixa de seleção) não conta como linha.
-    ABAS_LIDAS_[nome] = v.length < 2 ? [] : v.slice(1).filter((r) => r[0] !== '' && r[0] !== null).map((r) => {
+    const cx = cab.indexOf(COLUNA_EXCLUIDO);
+    ABAS_LIDAS_[nome] = v.length < 2 ? [] : v.slice(1).filter((r) => r[0] !== '' && r[0] !== null && (cx < 0 || r[cx] === '' || r[cx] === null)).map((r) => {
       const o = {};
       cab.forEach((c, i) => { o[c] = r[i]; });
       return o;
@@ -1186,13 +1215,9 @@ function atualizarLinha_(nome, id, dados) {
   esquecerAbas_();
 }
 
-/** Remove a linha do registro (só para cadastros sem uso). */
+/** "Exclui" um registro: marca excluido_em (a linha nunca sai da planilha). */
 function excluirLinha_(nome, id) {
-  const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
-  const v = aba.getRange(1, 1, ultimaLinha_(aba), 1).getValues();
-  const ri = v.findIndex((r, i) => i > 0 && String(r[0]) === String(id));
-  if (ri > 0) aba.deleteRow(ri + 1);
-  esquecerAbas_();
+  excluirLinhasOnde_(nome, 'id', new Set([String(id)]));
 }
 
 function ativo_(v) {
