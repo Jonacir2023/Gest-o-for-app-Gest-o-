@@ -59,6 +59,7 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 | `apps-script/Codigo.gs` | `TABELAS` (aba → colunas), catálogos de veículos (`CATALOGO_*`), `ESPECIFICACOES_PADRAO`, `VALORES_PERMITIDOS` (listas fechadas), `REGRAS`, `criarAbas` |
 | `apps-script/Servidor.gs` | Todas as funções chamadas pela tela (`google.script.run`) e o acesso à planilha |
 | `apps-script/Formatacao.gs` | `prepararPlanilha` (formatação das abas, roda à mão no editor) |
+| `apps-script/Backup.gs` | `backupDiario` (cópia da planilha na pasta "Gestão GranSul - Backups", 30 mais recentes), `ativarBackup` (roda uma vez no editor: autoriza o Drive e agenda às 23h) |
 | `apps-script/Index.html` | A tela inteira: CSS, seções e JavaScript do navegador |
 | `scripts/verificar_sintaxe.js` | Verificador usado antes de publicar |
 | `index.html`, `pauta.html` (raiz) | Versão antiga em GitHub Pages; não é o app publicado |
@@ -70,7 +71,8 @@ Regras do projeto para qualquer trabalho feito pelo Claude neste repositório.
 - Check-in: `listarCheckin`, `salvarCheckin`. Pauta: `listarLideresPauta`, `entrarPauta`, `listarPauta`, `salvarPautaItem`, `espelharNoCheckin_`.
 - Cadastros genéricos: config `CADASTROS` (obrig, unico, baixa, usos, renomeia) + `carregarCadastros`, `salvarCadastro`, `excluirCadastro`, `CAMPOS_NUMERICOS`, `ROTULOS`.
 - Motorista/operador: `classeFuncao_`, `classeExigida_`, `motoristaApto_`, `condutorInvalido_`, `situacaoVencimento_`.
-- Planilha (use SEMPRE estas): `lerAba_`, `anexarLinhas_`, `atualizarLinha_`, `atualizarCelula_`, `excluirLinha_`, `excluirLinhasOnde_`, `ultimaLinha_`, `garantirAba_`, `cabecalho_`.
+- Planilha (use SEMPRE estas): `lerAba_`, `anexarLinhas_`, `atualizarLinha_`, `atualizarCelula_`, `excluirLinha_`, `excluirLinhasOnde_`, `ultimaLinha_`, `linhaDoId_`, `garantirAba_`, `cabecalho_`.
+  - `lerAba_` lê cada aba uma vez por chamada ao servidor e devolve cópias. **Toda gravação feita fora dessas funções precisa chamar `esquecerAbas_()`**, senão uma leitura seguinte na mesma chamada vê o dado antigo.
 - Datas: `isoData_` (→ 'aaaa-mm-dd'), `textoData_` (→ 'dd/mm/aaaa hh:mm'), `semDatas_` (limpa um registro), fuso `FUSO`.
 
 **Index.html**
