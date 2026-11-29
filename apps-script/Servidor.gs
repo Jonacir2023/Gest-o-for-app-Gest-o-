@@ -561,6 +561,7 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
   const tabela = (cab, linhas, alinhar, vazio) => '<table class="grade"><tr>' + cab.map((h, i) => '<th class="' + (alinhar[i] || '') + '">' + e(h) + '</th>').join('') + '</tr>'
     + (linhas.length ? linhas.map((l) => '<tr>' + l.map((v, i) => '<td class="' + (alinhar[i] || '') + '">' + v + '</td>').join('') + '</tr>').join('')
       : '<tr><td class="vazio" colspan="' + cab.length + '">' + e(vazio || 'Sem registros') + '</td></tr>') + '</table>';
+  const idx = (lbl, val) => '<td><div class="idx"><span>' + e(lbl) + '</span><b>' + e(val) + '</b></div></td>';
 
   // Efetivo do dia: pessoa presente em qualquer RDO conta uma vez; agrupado por função e empresa
   const pessoas = {};
@@ -651,6 +652,11 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + '.grade th{background:#F5F7F9;color:#4A5866;text-align:left;font-size:7.8pt;letter-spacing:.5px;text-transform:uppercase;}'
     + '.grade th,.grade td{border:1px solid #E3E7EB;padding:6px 8px;vertical-align:middle;}'
     + '.grade.chave td:first-child{font-weight:bold;color:#4A5866;width:50%;}'
+    + '.indices{width:100%;border-collapse:separate;border-spacing:8px;margin-bottom:10px;}'
+    + '.indices td{width:50%;padding:0;}'
+    + '.idx{background:#24374B;border-radius:8px;padding:7px 12px;}'
+    + '.idx span{display:block;color:#C9D4DC;font-size:7.5pt;font-weight:normal;letter-spacing:.5px;text-transform:uppercase;margin-bottom:2px;}'
+    + '.idx b{color:#fff;font-size:9.5pt;font-weight:bold;}'
     + '.c{text-align:center;}.d{text-align:right;}.vazio{text-align:center;color:#7A8896;}'
     + '.obs{font-size:8pt;color:#5B6B7A;margin-top:2px;}'
     + '.chip{display:inline-block;padding:2px 7px;border-radius:9px;font-size:6.8pt;font-weight:bold;letter-spacing:.3px;}'
@@ -675,12 +681,12 @@ function montarHtmlRelatorio_(dataIso, lista, c) {
     + '<td style="border-right:0;"><span>DATA</span>' + br(dataIso) + '</td></tr></table>'
     // Resumo geral
     + secao('Resumo geral')
-    + tabela(['Descrição', 'Quantidade'], [
-      ['<b>EFETIVO</b>', String(presentes.length)], ['<b>AUSENTES</b>', String(ausentes.length)],
-      ['<b>ATIVIDADES</b>', String(atividades.length)], ['<b>ATIVIDADES PARALISADAS</b>', String(paralisadas)],
-      ['<b>EQUIPAMENTOS</b>', String(nEquip)], ['<b>EQUIPAMENTOS PARADOS</b>', String(parados)],
-      ['<b>EVENTOS SSMA</b>', String(eventos.length)], ['<b>PRECIPITAÇÃO (MM)</b>', fmt(chuva)],
-    ], ['', 'c'])
+    + '<table class="indices">'
+    + '<tr>' + idx('EFETIVO', presentes.length) + idx('AUSENTES', ausentes.length) + '</tr>'
+    + '<tr>' + idx('ATIVIDADES', atividades.length) + idx('ATIVIDADES PARALISADAS', paralisadas) + '</tr>'
+    + '<tr>' + idx('EQUIPAMENTOS', nEquip) + idx('EQUIPAMENTOS PARADOS', parados) + '</tr>'
+    + '<tr>' + idx('EVENTOS SSMA', eventos.length) + idx('PRECIPITAÇÃO (MM)', fmt(chuva)) + '</tr>'
+    + '</table>'
     + secao('Condições climáticas')
     + tabela(['Período', 'Operação', 'Condição', 'mm'], clima, ['', '', '', 'd'])
     + secao('Lançamentos do dia')
