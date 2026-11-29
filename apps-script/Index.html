@@ -197,6 +197,34 @@
   .barra-acao .espaco { flex: 1; }
   .auditoria { color: var(--muted); font-size: 11px; }
 
+  /* Calendário (RDO + Check-in) */
+  .cal-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .cal-nav .mes-rot { font-weight: 700; color: var(--azul); font-size: 15px; min-width: 160px; text-align: center; }
+  .cal-legenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .cal-legenda span { display: inline-flex; align-items: center; gap: 5px; }
+  .cal-legenda .bola { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .cal-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+  .cal-sem { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding-bottom: 4px; }
+  .cal-dia { min-height: 64px; border: 1px solid var(--borda); border-radius: 8px; background: var(--superficie); padding: 6px; cursor: pointer; }
+  .cal-dia:hover { border-color: var(--azul-2); }
+  .cal-dia.fora-mes { background: var(--zebra); opacity: .5; }
+  .cal-dia.hoje { border-color: var(--azul); box-shadow: inset 0 0 0 1px var(--azul); }
+  .cal-dia.selecionado { background: var(--azul-claro); }
+  .cal-dia .num { display: block; width: auto; height: auto; border-radius: 0; background: none; color: var(--texto); font-weight: 700; font-size: 12px; text-align: left; }
+  .cal-dia .pontos { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .cal-dia .pontos .bola { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .cal-dia-rdo { background: var(--azul-2); }
+  .cal-dia-ck-atrasado { background: var(--erro); }
+  .cal-dia-ck-aberto { background: var(--alerta); }
+  .cal-dia-ck-concluido { background: var(--ok); }
+  .cal-dia-ck-neutro { background: var(--muted); }
+  .cal-detalhe { margin-top: 14px; }
+  .cal-detalhe .sub-tit { margin-top: 0; }
+  .cal-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--borda); border-radius: 6px; background: #fff; margin-bottom: 6px; font-size: 12px; }
+  .cal-item .bola { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+  .cal-item .cal-item-txt { flex: 1; min-width: 0; }
+  .cal-item .cal-item-txt strong { color: var(--azul); }
+
   /* Toast */
   .toast { position: fixed; right: 18px; bottom: 18px; background: var(--azul); color: #fff; padding: 10px 14px; border-radius: 8px; box-shadow: var(--sombra); font-weight: 600; z-index: 50; max-width: 360px; }
 
@@ -676,6 +704,34 @@
           <div><span id="relLinkCheckin" class="ajuda"></span></div>
         </div>
         <p class="msg-erro" id="relCheckinMsg"></p>
+      </div></div>
+    </section>
+
+    <!-- ============ CALENDÁRIO (RDO + Check-in) ============ -->
+    <section id="vCalendario" hidden>
+      <div class="trilha">Gestão · Calendário</div>
+      <div class="pagina-cab">
+        <h1>Calendário</h1>
+        <div class="espaco"></div>
+        <button class="btn voltar-inicio" data-rota="inicio">&larr; Início</button>
+      </div>
+
+      <div class="cartao"><div class="cartao-corpo">
+        <div class="cal-nav">
+          <button class="btn pequeno" id="calAnt">&larr;</button>
+          <span class="mes-rot" id="calMesRot"></span>
+          <button class="btn pequeno" id="calProx">&rarr;</button>
+          <div class="espaco"></div>
+          <button class="btn pequeno" id="calHoje">Hoje</button>
+        </div>
+        <div class="cal-legenda">
+          <span><i class="bola cal-dia-rdo"></i> RDO lançado</span>
+          <span><i class="bola cal-dia-ck-aberto"></i> Check-in em aberto</span>
+          <span><i class="bola cal-dia-ck-atrasado"></i> Check-in atrasado</span>
+          <span><i class="bola cal-dia-ck-concluido"></i> Check-in concluído</span>
+        </div>
+        <div class="cal-grade" id="calGrade"></div>
+        <div class="cal-detalhe" id="calDetalhe"></div>
       </div></div>
     </section>
 
@@ -1184,7 +1240,7 @@
 
   /* ====================== NAVEGAÇÃO ====================== */
   function mostra(rota) {
-    const vistas = { lista: 'vLista', form: 'vForm', checkin: 'vCheckin', pauta: 'vPauta', cadastros: 'vCadastros', relatorios: 'vRelatorios', inicio: 'vInicio' };
+    const vistas = { lista: 'vLista', form: 'vForm', checkin: 'vCheckin', pauta: 'vPauta', cadastros: 'vCadastros', relatorios: 'vRelatorios', calendario: 'vCalendario', inicio: 'vInicio' };
     Object.keys(vistas).forEach((k) => { $(vistas[k]).hidden = k !== rota; });
     window.scrollTo(0, 0);
   }
@@ -1358,6 +1414,7 @@
     else if (r === 'efetivo') abrirCadastros('colaboradores');
     else if (r === 'atividades') abrirCadastros('atividades_padrao');
     else if (r === 'relatorios') { mostra('relatorios'); abrirRelatorios(); }
+    else if (r === 'calendario') { mostra('calendario'); abrirCalendario(); }
     else if (r === 'inicio') { mostra('inicio'); abrirInicio(); }
     else toast('Módulo ainda não disponível. Em construção.');
   }));
@@ -1827,6 +1884,75 @@
       .withFailureHandler((e2) => { toast(e2.message); renderKanban(); })
       .salvarCheckin(item);
   });
+
+  /* ====================== CALENDÁRIO (RDO + Check-in) ====================== */
+  let CAL_ANO = HOJE.getFullYear(), CAL_MES = HOJE.getMonth(), CAL_DIA_SEL = '';
+  const MESES_CAL = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  function abrirCalendario() {
+    CAL_DIA_SEL = '';
+    carregaCheckin();
+    renderCalendario();
+  }
+  function calClasseCheckin(x) {
+    if (x.status === 'concluido') return 'cal-dia-ck-concluido';
+    if (x.status === 'cancelado') return 'cal-dia-ck-neutro';
+    return x.prazo < iso(HOJE) ? 'cal-dia-ck-atrasado' : 'cal-dia-ck-aberto';
+  }
+  function renderCalendario() {
+    $('calMesRot').textContent = MESES_CAL[CAL_MES] + ' de ' + CAL_ANO;
+    const porDia = {};
+    const marca = (d, tipo) => { if (!porDia[d]) porDia[d] = {}; porDia[d][tipo] = (porDia[d][tipo] || 0) + 1; };
+    RDOS.forEach((r) => { if (r.data) marca(r.data, 'rdo'); });
+    CHECKIN.forEach((x) => { if (x.prazo && x.status !== 'cancelado') marca(x.prazo, calClasseCheckin(x)); });
+    const hojeIso = iso(HOJE);
+    const primeiro = new Date(CAL_ANO, CAL_MES, 1);
+    const inicioGrade = new Date(CAL_ANO, CAL_MES, 1 - primeiro.getDay());
+    const SEM = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    let html = SEM.map((s) => `<div class="cal-sem">${s}</div>`).join('');
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(inicioGrade.getFullYear(), inicioGrade.getMonth(), inicioGrade.getDate() + i);
+      const diso = iso(d);
+      const info = porDia[diso] || {};
+      const pontos = ['rdo', 'cal-dia-ck-atrasado', 'cal-dia-ck-aberto', 'cal-dia-ck-concluido']
+        .filter((k) => info[k])
+        .map((k) => `<i class="bola ${k === 'rdo' ? 'cal-dia-rdo' : k}"></i>`).join('');
+      html += `<div class="cal-dia${d.getMonth() !== CAL_MES ? ' fora-mes' : ''}${diso === hojeIso ? ' hoje' : ''}${diso === CAL_DIA_SEL ? ' selecionado' : ''}" data-dia="${diso}">
+        <span class="num">${d.getDate()}</span>
+        <div class="pontos">${pontos}</div>
+      </div>`;
+    }
+    $('calGrade').innerHTML = html;
+    $('calGrade').querySelectorAll('.cal-dia').forEach((el) => el.addEventListener('click', () => { CAL_DIA_SEL = el.dataset.dia; renderCalendario(); }));
+    renderCalDetalhe();
+  }
+  function renderCalDetalhe() {
+    const alvo = $('calDetalhe');
+    if (!CAL_DIA_SEL) { alvo.innerHTML = ''; return; }
+    const rdosDia = RDOS.filter((r) => r.data === CAL_DIA_SEL);
+    const ckDia = CHECKIN.filter((x) => x.prazo === CAL_DIA_SEL);
+    let html = `<div class="sub-tit">${dataBR(CAL_DIA_SEL)}</div>`;
+    if (!rdosDia.length && !ckDia.length) {
+      html += '<p class="vazio">Nada neste dia.</p>';
+    } else {
+      rdosDia.forEach((r) => {
+        html += `<div class="cal-item" data-abrir-rdo="${esc(r.id)}">
+          <i class="bola cal-dia-rdo"></i>
+          <span class="cal-item-txt"><strong>RDO</strong> · ${esc(r.local)} · ${esc(r.resp)}${r.atrasado ? ' <span class="chip atrasado">Fora do prazo</span>' : ''}</span>
+        </div>`;
+      });
+      ckDia.forEach((x) => {
+        html += `<div class="cal-item">
+          <i class="bola ${calClasseCheckin(x)}"></i>
+          <span class="cal-item-txt"><strong>${esc(x.assunto)}</strong> · ${esc(x.responsavel)} ${ckStatusChip(x.status)}</span>
+        </div>`;
+      });
+    }
+    alvo.innerHTML = html;
+    alvo.querySelectorAll('[data-abrir-rdo]').forEach((el) => el.addEventListener('click', () => abrirRdo(el.dataset.abrirRdo)));
+  }
+  $('calAnt').addEventListener('click', () => { CAL_MES--; if (CAL_MES < 0) { CAL_MES = 11; CAL_ANO--; } CAL_DIA_SEL = ''; renderCalendario(); });
+  $('calProx').addEventListener('click', () => { CAL_MES++; if (CAL_MES > 11) { CAL_MES = 0; CAL_ANO++; } CAL_DIA_SEL = ''; renderCalendario(); });
+  $('calHoje').addEventListener('click', () => { CAL_ANO = HOJE.getFullYear(); CAL_MES = HOJE.getMonth(); CAL_DIA_SEL = iso(HOJE); renderCalendario(); });
 
   /* ====================== PAUTA ====================== */
   function guardaToken(t) {
