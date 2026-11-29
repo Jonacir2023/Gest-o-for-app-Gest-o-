@@ -170,9 +170,9 @@ function detalheRdo(id) {
     observacoesLista: (() => { garantirAba_('rdo_observacoes'); return lerAba_('rdo_observacoes').filter((o) => o.rdo_id === id).map((o) => ({
       assunto: String(o.assunto || ''), descricao: String(o.descricao || ''),
     })); })(),
-    fotos: lerAba_('rdo_fotos').filter((f) => f.rdo_id === id).map((f) => ({
+    fotos: (() => { garantirAba_('rdo_fotos'); return lerAba_('rdo_fotos').filter((f) => f.rdo_id === id).map((f) => ({
       id: String(f.id), caminho: String(f.caminho || ''), legenda: String(f.legenda || ''), removida: !!f.removida_em,
-    })),
+    })); })(),
   };
 }
 
@@ -227,6 +227,7 @@ function salvarRdo(p) {
       if (String(r.local_id) === String(p.local_id) && isoData_(r.data) === p.data
         && String(r.encarregado) === String(p.responsavel) && String(r.apontador) === String(p.criador)) apagar.add(String(r.id));
     });
+    garantirAba_('rdo_fotos');
     const fotosMantidas = lerAba_('rdo_fotos').filter((f) => mantidas.indexOf(String(f.id)) !== -1 && !f.removida_em);
     if (apagar.size) apagarRdos_(apagar, idRdo);
 
