@@ -812,7 +812,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const dataBR = (s) => (s ? s.split('-').reverse().join('/') : '—');
-  const RDO_ANCORA = new Date(2026, 10, 26); // 26/11/2026 = RDO 01
+  const RDO_ANCORA = new Date(2026, 11, 1); // 01/12/2026 = RDO 01
   function numeroRdo(dataIso) {
     if (!dataIso) return '—';
     const [y, m, d] = dataIso.split('-').map(Number);

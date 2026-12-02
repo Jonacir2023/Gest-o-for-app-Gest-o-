@@ -507,8 +507,8 @@ function autorizarDrive() {
   pastaRelatorios_();
 }
 
-/** Nº do RDO: dias desde 26/11/2026 (= RDO 01). Mesma regra de numeroRdo no Index.html. */
-const RDO_ANCORA_ISO = '2026-11-26';
+/** Nº do RDO: dias desde 01/12/2026 (= RDO 01). Mesma regra de numeroRdo no Index.html. */
+const RDO_ANCORA_ISO = '2026-12-01';
 function numeroRdo_(iso) {
   const p = (x) => { const [y, m, d] = x.split('-').map(Number); return Date.UTC(y, m - 1, d); };
   const n = Math.round((p(iso) - p(RDO_ANCORA_ISO)) / 86400000) + 1;
